@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="bili-pink">
+  <head>
+    <meta charset="UTF-8" />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+    />
+    <title>BiliMusic</title>
+    <script>
+      (function () {
+        try {
+          var mode = localStorage.getItem('bilimusic_theme_mode');
+          var dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
+          var resolved =
+            mode === 'dark'
+              ? 'bili-pink-dark'
+              : mode === 'light'
+                ? 'bili-pink'
+                : mode === 'system' || !mode
+                  ? dark
+                    ? 'bili-pink-dark'
+                    : 'bili-pink'
+                  : localStorage.getItem('bilimusic_theme') || 'bili-pink';
+          document.documentElement.setAttribute('data-theme', resolved);
+        } catch (e) {}
+      })();
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

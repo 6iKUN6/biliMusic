@@ -1,0 +1,21 @@
+{
+  "name": "bili-music-monorepo",
+  "version": "0.1.0",
+  "private": true,
+  "description": "BiliMusic - Turn Bilibili videos into a native music player",
+  "scripts": {
+    "dev:desktop": "pnpm --filter @bili-music/desktop dev",
+    "tauri:dev": "pnpm --filter @bili-music/desktop tauri dev",
+    "tauri:build": "pnpm --filter @bili-music/desktop tauri build",
+    "build:desktop": "pnpm --filter @bili-music/desktop build",
+    "mobile:setup": "bash scripts/mobile-setup.sh",
+    "tauri:ios:dev": "pnpm --filter @bili-music/desktop tauri ios dev",
+    "tauri:ios:open": "pnpm --filter @bili-music/desktop tauri ios dev --open",
+    "tauri:android:dev": "pnpm --filter @bili-music/desktop tauri android dev",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "engines": {
+    "node": ">=20.0.0",
+    "pnpm": ">=9.0.0"
+  }
+}

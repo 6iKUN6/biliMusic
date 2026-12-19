@@ -1,0 +1,548 @@
+use bili_core::{
+    clear_audio_cache, get_cache_stats, start_audio_proxy, ArtistRecord, AudioProxy,
+    AudioStreamInfo, BiliClient, CacheStats, DanmakuItem, FavFolder, FavMediaItem, LocalDb,
+    PlaylistRecord, QrCodeData, QrPollResult, SearchResultItem, SkipSegment, TrackRecord,
+    TrackTrim, UserProfile, VideoInfo,
+};
+use std::path::PathBuf;
+use tauri::{AppHandle, Manager, State};
+
+struct AppState {
+    bili: BiliClient,
+    db: LocalDb,
+    proxy: AudioProxy,
+    cookie_path: PathBuf,
+    cache_dir: PathBuf,
+}
+
+#[tauri::command]
+fn get_proxy_port(state: State<'_, AppState>) -> u16 {
+    state.proxy.port()
+}
+
+#[tauri::command]
+async fn parse_video(input: String, state: State<'_, AppState>) -> Result<VideoInfo, String> {
+    state
+        .bili
+        .get_video_info(&input)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn search_videos(
+    keyword: String,
+    page: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<SearchResultItem>, String> {
+    state
+        .bili
+        .search_videos(&keyword, page.unwrap_or(1))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_fav_folders(mid: u64, state: State<'_, AppState>) -> Result<Vec<FavFolder>, String> {
+    state
+        .bili
+        .get_fav_folders(mid)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_fav_medias(
+    media_id: u64,
+    page: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<FavMediaItem>, String> {
+    state
+        .bili
+        .get_fav_medias(media_id, page.unwrap_or(1))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn report_play_history(
+    aid: u64,
+    cid: u64,
+    played_time: u64,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .bili
+        .report_history(aid, cid, played_time)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_related_tracks(
+    bvid: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<TrackRecord>, String> {
+    state
+        .bili
+        .get_related_tracks(&bvid)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_daily_recommendations(
+    page: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<TrackRecord>, String> {
+    state
+        .bili
+        .get_daily_recommendations(page.unwrap_or(1))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_artist_info(mid: u64, state: State<'_, AppState>) -> Result<ArtistRecord, String> {
+    state
+        .bili
+        .get_artist_info(mid)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_artist_videos(
+    mid: u64,
+    page: Option<u32>,
+    state: State<'_, AppState>,
+) -> Result<Vec<SearchResultItem>, String> {
+    state
+        .bili
+        .get_artist_videos(mid, page.unwrap_or(1))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn get_skip_segments(
+    bvid: String,
+    cid: u64,
+    state: State<'_, AppState>,
+) -> Result<Vec<SkipSegment>, String> {
+    Ok(state.bili.get_skip_segments(&bvid, cid).await)
+}
+
+#[tauri::command]
+async fn get_danmaku(cid: u64, state: State<'_, AppState>) -> Result<Vec<DanmakuItem>, String> {
+    Ok(state.bili.get_danmaku(cid).await)
+}
+
+#[tauri::command]
+async fn get_search_suggestions(
+    term: String,
+    state: State<'_, AppState>,
+) -> Result<Vec<String>, String> {
+    Ok(state.bili.get_search_suggestions(&term).await)
+}
+
+#[tauri::command]
+async fn get_audio_meta(
+    bvid: String,
+    cid: u64,
+    state: State<'_, AppState>,
+) -> Result<AudioStreamInfo, String> {
+    state
+        .proxy
+        .prepare_stream(&bvid, cid)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn prefetch_audio(bvid: String, cid: u64, state: State<'_, AppState>) {
+    state.proxy.prefetch(bvid, cid);
+}
+
+#[tauri::command]
+fn get_audio_cache_stats(state: State<'_, AppState>) -> CacheStats {
+    get_cache_stats(&state.cache_dir)
+}
+
+#[tauri::command]
+fn clear_local_audio_cache(state: State<'_, AppState>) -> Result<(), String> {
+    clear_audio_cache(&state.cache_dir).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn generate_login_qr(state: State<'_, AppState>) -> Result<QrCodeData, String> {
+    state
+        .bili
+        .generate_qrcode()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn poll_login_qr(
+    qrcode_key: String,
+    state: State<'_, AppState>,
+) -> Result<QrPollResult, String> {
+    let res = state
+        .bili
+        .poll_qrcode(&qrcode_key)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    if res.logged_in {
+        let cookie = state.bili.cookie_string().await;
+        if let Some(parent) = state.cookie_path.parent() {
+            let _ = std::fs::create_dir_all(parent);
+        }
+        let _ = std::fs::write(&state.cookie_path, cookie);
+    }
+
+    Ok(res)
+}
+
+#[tauri::command]
+async fn get_auth_user(state: State<'_, AppState>) -> Result<Option<UserProfile>, String> {
+    state
+        .bili
+        .get_current_user()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn logout_account(state: State<'_, AppState>) -> Result<(), String> {
+    state.bili.logout().await;
+    let _ = std::fs::remove_file(&state.cookie_path);
+    Ok(())
+}
+
+// --- Local SQLite Playlist & Settings Commands ---
+
+#[tauri::command]
+fn list_playlists(state: State<'_, AppState>) -> Result<Vec<PlaylistRecord>, String> {
+    state.db.list_playlists().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn create_playlist(
+    name: String,
+    description: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<PlaylistRecord, String> {
+    state
+        .db
+        .create_playlist(&name, description.as_deref())
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn delete_playlist(playlist_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .db
+        .delete_playlist(&playlist_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn add_track_to_playlist(
+    playlist_id: String,
+    track: TrackRecord,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .db
+        .add_track_to_playlist(&playlist_id, &track)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn remove_track_from_playlist(
+    playlist_id: String,
+    track_id: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .db
+        .remove_track_from_playlist(&playlist_id, &track_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_setting(key: String, state: State<'_, AppState>) -> Result<Option<String>, String> {
+    state.db.get_setting(&key).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_setting(key: String, value: String, state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .db
+        .set_setting(&key, &value)
+        .map_err(|e| e.to_string())?;
+    if key == "local_audio_cache" {
+        state.proxy.set_cache_enabled(value != "false");
+    }
+    Ok(())
+}
+
+#[tauri::command]
+fn get_track_trim(track_id: String, state: State<'_, AppState>) -> Result<Option<TrackTrim>, String> {
+    state.db.get_track_trim(&track_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn set_track_trim(
+    track_id: String,
+    start_sec: Option<f64>,
+    end_sec: Option<f64>,
+    state: State<'_, AppState>,
+) -> Result<TrackTrim, String> {
+    state
+        .db
+        .set_track_trim(&track_id, start_sec, end_sec)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_track_trim(track_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .db
+        .clear_track_trim(&track_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_favorite_artists(state: State<'_, AppState>) -> Result<Vec<ArtistRecord>, String> {
+    state.db.list_favorite_artists().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn save_favorite_artist(artist: ArtistRecord, state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .db
+        .save_favorite_artist(&artist)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn remove_favorite_artist(mid: u64, state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .db
+        .remove_favorite_artist(mid)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_search_history(state: State<'_, AppState>) -> Result<Vec<String>, String> {
+    state.db.list_search_history().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn add_search_history(keyword: String, state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .db
+        .add_search_history(&keyword)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn remove_search_history(keyword: String, state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .db
+        .remove_search_history(&keyword)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_search_history(state: State<'_, AppState>) -> Result<(), String> {
+    state.db.clear_search_history().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    if !url.starts_with("https://www.bilibili.com/") && !url.starts_with("https://github.com/") {
+        return Err("Only bilibili.com and github.com URLs are allowed".to_string());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "windows")]
+    {
+        std::process::Command::new("cmd")
+            .args(["/C", "start", "", &url])
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    #[cfg(target_os = "linux")]
+    {
+        std::process::Command::new("xdg-open")
+            .arg(&url)
+            .spawn()
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+fn resolve_data_dir(app: &AppHandle) -> PathBuf {
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| PathBuf::from("."))
+}
+
+#[cfg(desktop)]
+fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
+    use tauri::menu::{Menu, MenuItem};
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+
+    let show_item = MenuItem::with_id(app, "show", "显示 BiliMusic", true, None::<&str>)?;
+    let quit_item = MenuItem::with_id(app, "quit", "退出 BiliMusic", true, None::<&str>)?;
+    let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
+
+    let mut builder = TrayIconBuilder::new()
+        .menu(&menu)
+        .tooltip("BiliMusic · 正在运行")
+        .on_menu_event(|app, event| match event.id.as_ref() {
+            "show" => {
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                }
+            }
+            "quit" => {
+                app.exit(0);
+            }
+            _ => {}
+        })
+        .on_tray_icon_event(|tray, event| {
+            if let TrayIconEvent::Click {
+                button: MouseButton::Left,
+                button_state: MouseButtonState::Up,
+                ..
+            } = event
+            {
+                let app = tray.app_handle();
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.show();
+                    let _ = win.set_focus();
+                }
+            }
+        });
+
+    if let Some(icon) = app.default_window_icon().cloned() {
+        builder = builder.icon(icon);
+    }
+
+    builder.build(app)?;
+    Ok(())
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    tauri::Builder::default()
+        .setup(|app| {
+            let bili = BiliClient::new().expect("failed to init BiliClient");
+            let data_dir = resolve_data_dir(app.handle());
+            let cookie_path = data_dir.join("session.cookie");
+            let db_path = data_dir.join("bilimusic.db");
+            let cache_dir = data_dir.join("audio_cache");
+
+            let db = LocalDb::open(&db_path).expect("failed to open local SQLite db");
+
+            if let Ok(saved_cookie) = std::fs::read_to_string(&cookie_path) {
+                let trimmed = saved_cookie.trim().to_string();
+                if !trimmed.is_empty() {
+                    tauri::async_runtime::block_on(bili.set_cookie_string(trimmed));
+                }
+            } else {
+                let _ = tauri::async_runtime::block_on(bili.ensure_guest_cookies());
+            }
+
+            let cache_enabled = db
+                .get_setting("local_audio_cache")
+                .ok()
+                .flatten()
+                .map(|v| v != "false")
+                .unwrap_or(true);
+
+            let proxy = tauri::async_runtime::block_on(start_audio_proxy(
+                bili.clone(),
+                cache_dir.clone(),
+                cache_enabled,
+            ))
+            .expect("failed to start local audio proxy");
+
+            app.manage(AppState {
+                bili,
+                db,
+                proxy,
+                cookie_path,
+                cache_dir,
+            });
+
+            #[cfg(desktop)]
+            {
+                let _ = setup_desktop_tray(app);
+            }
+
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            #[cfg(desktop)]
+            if let tauri::WindowEvent::CloseRequested { api, .. } = event {
+                // Hide to menu bar tray instead of quitting so music keeps playing
+                let _ = window.hide();
+                api.prevent_close();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_proxy_port,
+            parse_video,
+            search_videos,
+            get_fav_folders,
+            get_fav_medias,
+            report_play_history,
+            get_related_tracks,
+            get_daily_recommendations,
+            get_artist_info,
+            get_artist_videos,
+            get_skip_segments,
+            get_danmaku,
+            get_search_suggestions,
+            get_audio_meta,
+            prefetch_audio,
+            get_audio_cache_stats,
+            clear_local_audio_cache,
+            generate_login_qr,
+            poll_login_qr,
+            get_auth_user,
+            logout_account,
+            list_playlists,
+            create_playlist,
+            delete_playlist,
+            add_track_to_playlist,
+            remove_track_from_playlist,
+            get_setting,
+            set_setting,
+            get_track_trim,
+            set_track_trim,
+            clear_track_trim,
+            list_favorite_artists,
+            save_favorite_artist,
+            remove_favorite_artist,
+            list_search_history,
+            add_search_history,
+            remove_search_history,
+            clear_search_history,
+            open_external_url,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running BiliMusic desktop");
+}

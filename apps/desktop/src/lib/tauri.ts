@@ -1,0 +1,100 @@
+import { invoke } from '@tauri-apps/api/core';
+import type {
+  Artist,
+  AudioStreamInfo,
+  CacheStats,
+  DanmakuItem,
+  FavFolder,
+  FavMediaItem,
+  Playlist,
+  SearchResultItem,
+  SkipSegment,
+  Track,
+  TrackTrim,
+  UserProfile,
+  VideoInfo,
+} from '@bili-music/shared';
+
+export interface QrCodeData {
+  url: string;
+  qrcodeKey: string;
+}
+
+export interface QrPollResult {
+  code: number;
+  message: string;
+  loggedIn: boolean;
+  user: UserProfile | null;
+}
+
+export const biliApi = {
+  getProxyPort: () => invoke<number>('get_proxy_port'),
+  parseVideo: (input: string) => invoke<VideoInfo>('parse_video', { input }),
+  searchVideos: (keyword: string, page = 1) =>
+    invoke<SearchResultItem[]>('search_videos', { keyword, page }),
+  getFavFolders: (mid: number) => invoke<FavFolder[]>('get_fav_folders', { mid }),
+  getFavMedias: (mediaId: number, page = 1) =>
+    invoke<FavMediaItem[]>('get_fav_medias', { mediaId, page }),
+  reportPlayHistory: (aid: number, cid: number, playedTime = 0) =>
+    invoke<void>('report_play_history', { aid, cid, playedTime }),
+  getRelatedTracks: (bvid: string) => invoke<Track[]>('get_related_tracks', { bvid }),
+  getDailyRecommendations: (page = 1) =>
+    invoke<Track[]>('get_daily_recommendations', { page }),
+  getArtistInfo: (mid: number) => invoke<Artist>('get_artist_info', { mid }),
+  getArtistVideos: (mid: number, page = 1) =>
+    invoke<SearchResultItem[]>('get_artist_videos', { mid, page }),
+  getSkipSegments: (bvid: string, cid: number) =>
+    invoke<SkipSegment[]>('get_skip_segments', { bvid, cid }),
+  getDanmaku: (cid: number) => invoke<DanmakuItem[]>('get_danmaku', { cid }),
+  getSearchSuggestions: (term: string) =>
+    invoke<string[]>('get_search_suggestions', { term }),
+  getAudioMeta: (bvid: string, cid: number) =>
+    invoke<AudioStreamInfo>('get_audio_meta', { bvid, cid }),
+  prefetchAudio: (bvid: string, cid: number) =>
+    invoke<void>('prefetch_audio', { bvid, cid }),
+  getAudioCacheStats: () => invoke<CacheStats>('get_audio_cache_stats'),
+  clearLocalAudioCache: () => invoke<void>('clear_local_audio_cache'),
+  generateLoginQr: () => invoke<QrCodeData>('generate_login_qr'),
+  pollLoginQr: (qrcodeKey: string) => invoke<QrPollResult>('poll_login_qr', { qrcodeKey }),
+  getAuthUser: () => invoke<UserProfile | null>('get_auth_user'),
+  logoutAccount: () => invoke<void>('logout_account'),
+
+  // Local SQLite Playlists & Settings
+  listPlaylists: () => invoke<Playlist[]>('list_playlists'),
+  createPlaylist: (name: string, description?: string) =>
+    invoke<Playlist>('create_playlist', { name, description }),
+  deletePlaylist: (playlistId: string) => invoke<void>('delete_playlist', { playlistId }),
+  addTrackToPlaylist: (playlistId: string, track: Track) =>
+    invoke<void>('add_track_to_playlist', { playlistId, track }),
+  removeTrackFromPlaylist: (playlistId: string, trackId: string) =>
+    invoke<void>('remove_track_from_playlist', { playlistId, trackId }),
+  getSetting: (key: string) => invoke<string | null>('get_setting', { key }),
+  setSetting: (key: string, value: string) => invoke<void>('set_setting', { key, value }),
+  getTrackTrim: (trackId: string) => invoke<TrackTrim | null>('get_track_trim', { trackId }),
+  setTrackTrim: (trackId: string, startSec: number | null, endSec: number | null) =>
+    invoke<TrackTrim>('set_track_trim', { trackId, startSec, endSec }),
+  clearTrackTrim: (trackId: string) => invoke<void>('clear_track_trim', { trackId }),
+  listFavoriteArtists: () => invoke<Artist[]>('list_favorite_artists'),
+  saveFavoriteArtist: (artist: Artist) => invoke<void>('save_favorite_artist', { artist }),
+  removeFavoriteArtist: (mid: number) => invoke<void>('remove_favorite_artist', { mid }),
+  listSearchHistory: () => invoke<string[]>('list_search_history'),
+  addSearchHistory: (keyword: string) => invoke<void>('add_search_history', { keyword }),
+  removeSearchHistory: (keyword: string) => invoke<void>('remove_search_history', { keyword }),
+  clearSearchHistory: () => invoke<void>('clear_search_history'),
+  openBiliVideo: async (bvid: string, page?: number) => {
+    const query = page && page > 1 ? `?p=${page}` : '';
+    const url = `https://www.bilibili.com/video/${bvid}${query}`;
+    try {
+      await invoke<void>('open_external_url', { url });
+    } catch {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  },
+  openExternalUrl: async (url: string) => {
+    try {
+      await invoke<void>('open_external_url', { url });
+    } catch {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
+  },
+};

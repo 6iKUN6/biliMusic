@@ -1,0 +1,242 @@
+/* BiliMusic Design Tokens — Refined Bilibili Pink Light & Dark Themes */
+:root,
+[data-theme="bili-pink"] {
+  color-scheme: light;
+
+  /* Brand: Bilibili Pink */
+  --bm-brand: #fb7299;
+  --bm-brand-hover: #fc85a8;
+  --bm-brand-active: #e25b83;
+  --bm-brand-soft: #fff1f5;
+  --bm-brand-soft-hover: #ffe3ec;
+  --bm-brand-ring: rgba(251, 114, 153, 0.24);
+
+  /* Surfaces */
+  --bm-bg-app: #ffffff;
+  --bm-bg-sidebar: #faf8f9;
+  --bm-bg-elevated: #ffffff;
+  --bm-bg-subtle: #f5f5f7;
+  --bm-bg-hover: #f3f2f5;
+  --bm-bg-header: rgba(255, 255, 255, 0.85);
+  --bm-bg-player: rgba(255, 255, 255, 0.92);
+  --bm-bg-glass: rgba(255, 255, 255, 0.76);
+  --bm-glass-border: rgba(255, 255, 255, 0.65);
+  --bm-shadow-float: 0 12px 32px rgba(24, 25, 28, 0.12), 0 2px 8px rgba(251, 114, 153, 0.08);
+
+  /* Text */
+  --bm-text-primary: #18191c;
+  --bm-text-secondary: #5a5f67;
+  --bm-text-muted: #9499a0;
+  --bm-text-on-brand: #ffffff;
+
+  /* Borders */
+  --bm-border: #efecef;
+  --bm-border-strong: #dedce2;
+
+  /* Semantic */
+  --bm-success: #2ac864;
+  --bm-warning: #ff9d2e;
+  --bm-danger: #f54e4e;
+  --bm-danger-soft: #fef2f2;
+  --bm-danger-border: #fee2e2;
+
+  /* Elevation */
+  --bm-shadow-sm: 0 1px 2px rgba(24, 25, 28, 0.05);
+  --bm-shadow-md: 0 12px 32px rgba(24, 25, 28, 0.1), 0 2px 6px rgba(24, 25, 28, 0.04);
+  --bm-shadow-brand: 0 6px 16px rgba(251, 114, 153, 0.3);
+
+  /* Radii */
+  --bm-radius-sm: 8px;
+  --bm-radius-md: 12px;
+  --bm-radius-lg: 16px;
+  --bm-radius-full: 9999px;
+}
+
+[data-theme="bili-pink-dark"] {
+  color-scheme: dark;
+
+  /* Brand: Bilibili Pink tuned for dark surface */
+  --bm-brand: #fb7299;
+  --bm-brand-hover: #ff85a8;
+  --bm-brand-active: #e05a82;
+  --bm-brand-soft: rgba(251, 114, 153, 0.16);
+  --bm-brand-soft-hover: rgba(251, 114, 153, 0.24);
+  --bm-brand-ring: rgba(251, 114, 153, 0.32);
+
+  /* Surfaces: refined macOS charcoal */
+  --bm-bg-app: #141418;
+  --bm-bg-sidebar: #1a1a20;
+  --bm-bg-elevated: #212129;
+  --bm-bg-subtle: #24242d;
+  --bm-bg-hover: #2a2a35;
+  --bm-bg-header: rgba(20, 20, 24, 0.85);
+  --bm-bg-player: rgba(24, 24, 30, 0.92);
+  --bm-bg-glass: rgba(30, 30, 38, 0.78);
+  --bm-glass-border: rgba(255, 255, 255, 0.1);
+  --bm-shadow-float: 0 14px 36px rgba(0, 0, 0, 0.45), 0 2px 10px rgba(0, 0, 0, 0.25);
+
+  /* Text */
+  --bm-text-primary: #f2f2f5;
+  --bm-text-secondary: #a8aab6;
+  --bm-text-muted: #727583;
+  --bm-text-on-brand: #ffffff;
+
+  /* Borders */
+  --bm-border: #2a2a34;
+  --bm-border-strong: #3a3a47;
+
+  /* Semantic */
+  --bm-success: #34d399;
+  --bm-warning: #fbbf24;
+  --bm-danger: #f87171;
+  --bm-danger-soft: rgba(248, 113, 113, 0.12);
+  --bm-danger-border: rgba(248, 113, 113, 0.25);
+
+  /* Elevation */
+  --bm-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
+  --bm-shadow-md: 0 16px 40px rgba(0, 0, 0, 0.45), 0 2px 8px rgba(0, 0, 0, 0.25);
+  --bm-shadow-brand: 0 6px 18px rgba(251, 114, 153, 0.32);
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+    margin: 0;
+    padding: 0;
+    background-color: var(--bm-bg-app);
+    color: var(--bm-text-primary);
+    font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC",
+      "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    user-select: none;
+  }
+
+  button,
+  input {
+    font-family: inherit;
+    -webkit-tap-highlight-color: transparent;
+  }
+}
+
+/* Circular reveal theme transition (View Transitions API) */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation: none;
+  mix-blend-mode: normal;
+}
+
+::view-transition-old(root) {
+  z-index: 1;
+}
+
+::view-transition-new(root) {
+  z-index: 9999;
+}
+
+/* Mobile safe-area helpers (iOS notch / Home indicator) */
+.bm-safe-top {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.bm-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Playing equalizer bars animation */
+@keyframes bm-eq-bounce {
+  0%, 100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.bm-eq-bar {
+  transform-origin: bottom;
+  animation: bm-eq-bounce 0.9s ease-in-out infinite;
+}
+
+/* Vinyl CD smooth GPU rotation (pauses in place without snapping back) */
+@keyframes bm-vinyl-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.bm-vinyl-spin {
+  animation: bm-vinyl-spin 24s linear infinite;
+  will-change: transform;
+}
+
+.bm-vinyl-paused {
+  animation-play-state: paused;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bm-vinyl-spin {
+    animation: none;
+  }
+}
+
+/* Subtle view entrance animation on tab switch */
+@keyframes bm-view-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.bm-view-enter {
+  animation: bm-view-enter 200ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Ambient sparse danmaku glide animation (GPU-composited) */
+@keyframes bm-danmaku-fly {
+  from {
+    transform: translate3d(100vw, 0, 0);
+  }
+  to {
+    transform: translate3d(-120%, 0, 0);
+  }
+}
+
+.bm-danmaku-item {
+  animation-name: bm-danmaku-fly;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+  will-change: transform;
+}
+
+.bm-danmaku-paused {
+  animation-play-state: paused;
+}
+
+/* Custom sleek scrollbar */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(148, 153, 160, 0.25);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(251, 114, 153, 0.55);
+}

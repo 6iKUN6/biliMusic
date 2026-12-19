@@ -1,0 +1,1340 @@
+import { useEffect, useState } from 'react';
+import {
+  Disc3,
+  FolderHeart,
+  Heart,
+  Link2,
+  ListMusic,
+  LogIn,
+  LogOut,
+  Music2,
+  Play,
+  Plus,
+  RefreshCw,
+  Search,
+  Settings,
+  Star,
+  Trash2,
+} from 'lucide-react';
+import {
+  extractBvid,
+  formatDuration,
+  formatPlayCount,
+  videoInfoToTracks,
+  type FavFolder,
+  type FavMediaItem,
+  type SearchResultItem,
+  type Track,
+  type VideoInfo,
+} from '@bili-music/shared';
+import {
+  Avatar,
+  Badge,
+  Button,
+  CoverArt,
+  DetailHeroSkeleton,
+  EmptyState,
+  IconButton,
+  PlayingEqualizer,
+  Tooltip,
+  TrackListSkeleton,
+} from '@bili-music/ui';
+import { biliApi } from './lib/tauri';
+import { usePlayerStore } from './store/playerStore';
+import { PlayerBar } from './components/PlayerBar';
+import { LoginModal } from './components/LoginModal';
+import { QueueSheet } from './components/QueueSheet';
+import { TrackContextMenu } from './components/TrackContextMenu';
+import { CreatePlaylistModal } from './components/CreatePlaylistModal';
+import { BrandLogo, type BrandLogoVariant } from './components/BrandLogo';
+import { ThemeToggle } from './components/ThemeToggle';
+import { SettingsView } from './components/SettingsView';
+import { ArtistView } from './components/ArtistView';
+import { SearchBox } from './components/SearchBox';
+
+type NavView =
+  | { type: 'search' }
+  | { type: 'import' }
+  | { type: 'favorites' }
+  | { type: 'artists' }
+  | { type: 'artist'; mid: number; name?: string }
+  | { type: 'playlist'; playlistId: string }
+  | { type: 'settings' };
+
+export function App() {
+  const {
+    queue,
+    currentIndex,
+    isPlaying,
+    error,
+    user,
+    playlists,
+    favoriteArtists,
+    bootstrap,
+    logout,
+    deletePlaylist,
+    toggleFavoriteArtist,
+    syncFavoriteArtistProfile,
+    addTracks,
+    addTrackToPlaylist,
+    addVideoToPlaylistByBvid,
+    playVideoByBvid,
+    clearError,
+  } = usePlayerStore();
+
+  const [view, setView] = useState<NavView>({ type: 'search' });
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
+  const [logoVariant, setLogoVariant] = useState<BrandLogoVariant>('pink-white');
+
+  // Unified top search / BV input
+  const [queryInput, setQueryInput] = useState('');
+  const [searching, setSearching] = useState(false);
+  const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
+  const [localError, setLocalError] = useState<string | null>(null);
+
+  // Daily Music Recommendations (Discover Home)
+  const [dailyTracks, setDailyTracks] = useState<Track[]>([]);
+  const [dailyPage, setDailyPage] = useState(1);
+  const [loadingDaily, setLoadingDaily] = useState(false);
+
+  // Import (BV / URL) view
+  const [parsedVideo, setParsedVideo] = useState<VideoInfo | null>(null);
+  const [parsedTracks, setParsedTracks] = useState<Track[]>([]);
+
+  // Bilibili Favorites view
+  const [favFolders, setFavFolders] = useState<FavFolder[]>([]);
+  const [activeFolderId, setActiveFolderId] = useState<number | null>(null);
+  const [favMedias, setFavMedias] = useState<FavMediaItem[]>([]);
+  const [loadingFavs, setLoadingFavs] = useState(false);
+
+  useEffect(() => {
+    void bootstrap();
+  }, [bootstrap]);
+
+  const loadDailyRecommendations = async (page = 1) => {
+    setLoadingDaily(true);
+    try {
+      const items = await biliApi.getDailyRecommendations(page);
+      setDailyTracks(items);
+      setDailyPage(page);
+    } catch {
+      // Keep existing tracks on transient failure
+    } finally {
+      setLoadingDaily(false);
+    }
+  };
+
+  useEffect(() => {
+    void loadDailyRecommendations(1);
+  }, []);
+
+  // Auto-backfill missing avatars for already-saved favorite artists when viewing the artists list
+  useEffect(() => {
+    if (view.type !== 'artists') return;
+    const missing = favoriteArtists.filter((a) => !a.face);
+    if (missing.length === 0) return;
+
+    let cancelled = false;
+    void (async () => {
+      for (const artist of missing) {
+        if (cancelled) break;
+        try {
+          const info = await biliApi.getArtistInfo(artist.mid);
+          if (!cancelled && info.face) {
+            await syncFavoriteArtistProfile(info);
+          }
+        } catch {
+          // ignore
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [view.type, favoriteArtists, syncFavoriteArtistProfile]);
+
+  useEffect(() => {
+    if (view.type !== 'favorites' || !user) return;
+    let cancelled = false;
+
+    const loadFolders = async () => {
+      setLoadingFavs(true);
+      setLocalError(null);
+      try {
+        const folders = await biliApi.getFavFolders(user.mid);
+        if (cancelled) return;
+        setFavFolders(folders);
+        if (folders.length > 0 && !activeFolderId) {
+          setActiveFolderId(folders[0].id);
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setLocalError(err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        if (!cancelled) setLoadingFavs(false);
+      }
+    };
+
+    void loadFolders();
+    return () => {
+      cancelled = true;
+    };
+  }, [view.type, user, activeFolderId]);
+
+  useEffect(() => {
+    if (view.type !== 'favorites' || !activeFolderId) return;
+    let cancelled = false;
+
+    const loadMedias = async () => {
+      setLoadingFavs(true);
+      setLocalError(null);
+      try {
+        const medias = await biliApi.getFavMedias(activeFolderId, 1);
+        if (!cancelled) setFavMedias(medias);
+      } catch (err) {
+        if (!cancelled) {
+          setLocalError(err instanceof Error ? err.message : String(err));
+        }
+      } finally {
+        if (!cancelled) setLoadingFavs(false);
+      }
+    };
+
+    void loadMedias();
+    return () => {
+      cancelled = true;
+    };
+  }, [view.type, activeFolderId]);
+
+  const executeSearch = async (rawInput: string) => {
+    const raw = rawInput.trim();
+    if (!raw) return;
+
+    setSearching(true);
+    setLocalError(null);
+    clearError();
+
+    const bvid = extractBvid(raw);
+    try {
+      if (bvid || view.type === 'import') {
+        const info = await biliApi.parseVideo(raw);
+        setParsedVideo(info);
+        setParsedTracks(videoInfoToTracks(info));
+        setView({ type: 'import' });
+      } else {
+        const results = await biliApi.searchVideos(raw, 1);
+        setSearchResults(results);
+        setView({ type: 'search' });
+      }
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSearching(false);
+    }
+  };
+
+  const currentTrack = currentIndex >= 0 ? queue[currentIndex] : null;
+  const activePlaylist =
+    view.type === 'playlist'
+      ? playlists.find((p) => p.id === view.playlistId) ?? playlists[0] ?? null
+      : null;
+
+  const defaultPlaylistId = playlists[0]?.id ?? 'favorites';
+
+  return (
+    <div className="flex h-screen flex-col overflow-hidden bg-[var(--bm-bg-app)]">
+      <div className="flex flex-1 min-h-0">
+        {/* Desktop Sidebar (>= md) */}
+        <aside className="hidden md:flex w-[236px] shrink-0 flex-col border-r border-[var(--bm-border)] bg-[var(--bm-bg-sidebar)]">
+          {/* macOS Traffic Lights Safe Area */}
+          <div data-tauri-drag-region className="h-11 shrink-0" />
+
+          {/* Brand */}
+          <div className="flex items-center gap-2.5 px-4 pb-5">
+            <Tooltip content="点击切换 Logo 配色（粉底白色 / 白底粉色）" side="right">
+              <div>
+                <BrandLogo
+                  variant={logoVariant}
+                  onClick={() =>
+                    setLogoVariant((v) => (v === 'white-pink' ? 'pink-white' : 'white-pink'))
+                  }
+                />
+              </div>
+            </Tooltip>
+            <div className="min-w-0">
+              <h1 className="text-[15px] font-bold tracking-tight text-[var(--bm-text-primary)] leading-tight">
+                BiliMusic
+              </h1>
+              <p className="text-[11px] text-[var(--bm-text-muted)] leading-tight mt-0.5">
+                B站音频播放器
+              </p>
+            </div>
+          </div>
+
+          {/* Primary Navigation */}
+          <div className="flex-1 overflow-y-auto px-3 space-y-5">
+            <nav className="space-y-0.5">
+              <p className="px-2.5 pb-1.5 text-[11px] font-semibold tracking-wide text-[var(--bm-text-muted)]">
+                发现与导入
+              </p>
+              <SidebarNavButton
+                active={view.type === 'search'}
+                icon={<Search className="h-4 w-4" strokeWidth={1.9} />}
+                label="站内搜索"
+                onClick={() => setView({ type: 'search' })}
+              />
+              <SidebarNavButton
+                active={view.type === 'import'}
+                icon={<Link2 className="h-4 w-4" strokeWidth={1.9} />}
+                label="BV / 链接解析"
+                onClick={() => setView({ type: 'import' })}
+              />
+              <SidebarNavButton
+                active={view.type === 'favorites'}
+                icon={<FolderHeart className="h-4 w-4" strokeWidth={1.9} />}
+                label="B站收藏夹"
+                badge={!user ? <Badge variant="neutral">需登录</Badge> : undefined}
+                onClick={() => setView({ type: 'favorites' })}
+              />
+              <SidebarNavButton
+                active={view.type === 'artists' || view.type === 'artist'}
+                icon={<Star className="h-4 w-4" strokeWidth={1.9} />}
+                label="音乐 UP 主"
+                badge={
+                  favoriteArtists.length > 0 ? (
+                    <span className="text-[11px] tabular-nums opacity-65">
+                      {favoriteArtists.length}
+                    </span>
+                  ) : undefined
+                }
+                onClick={() => setView({ type: 'artists' })}
+              />
+            </nav>
+
+            {/* Local SQLite Playlists */}
+            <nav className="space-y-0.5">
+              <div className="flex items-center justify-between px-2.5 pb-1">
+                <p className="text-[11px] font-semibold tracking-wide text-[var(--bm-text-muted)]">
+                  本地歌单
+                </p>
+                <Tooltip content="新建本地歌单">
+                  <IconButton size="sm" onClick={() => setCreatePlaylistOpen(true)}>
+                    <Plus className="h-3.5 w-3.5" strokeWidth={2} />
+                  </IconButton>
+                </Tooltip>
+              </div>
+
+              {playlists.map((pl) => (
+                <SidebarNavButton
+                  key={pl.id}
+                  active={view.type === 'playlist' && view.playlistId === pl.id}
+                  icon={
+                    pl.id === 'favorites' ? (
+                      <Heart className="h-4 w-4" strokeWidth={1.9} />
+                    ) : (
+                      <ListMusic className="h-4 w-4" strokeWidth={1.9} />
+                    )
+                  }
+                  label={pl.name}
+                  badge={
+                    <span className="text-[11px] tabular-nums opacity-65">
+                      {pl.tracks.length}
+                    </span>
+                  }
+                  onClick={() => setView({ type: 'playlist', playlistId: pl.id })}
+                />
+              ))}
+            </nav>
+          </div>
+
+          {/* Footer: Settings + Account */}
+          <div className="p-3 space-y-2 border-t border-[var(--bm-border)]/70">
+            <SidebarNavButton
+              active={view.type === 'settings'}
+              icon={<Settings className="h-4 w-4" strokeWidth={1.9} />}
+              label="设置"
+              onClick={() => setView({ type: 'settings' })}
+            />
+
+            <div className="flex items-center gap-2.5 rounded-xl bg-[var(--bm-bg-elevated)] border border-[var(--bm-border)] px-3 py-2.5">
+              <Avatar src={user?.face} alt={user?.uname} size="sm" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-semibold text-[var(--bm-text-primary)] leading-tight">
+                  {user ? user.uname : '游客模式'}
+                </p>
+                <p className="mt-0.5 text-[11px] text-[var(--bm-text-muted)] leading-tight">
+                  {user
+                    ? user.vipStatus > 0
+                      ? '大会员 · 高音质'
+                      : '已登录 B站'
+                    : '基础音质 · 免登录'}
+                </p>
+              </div>
+              {user ? (
+                <Tooltip content="退出登录并切回游客">
+                  <IconButton size="sm" onClick={() => void logout()}>
+                    <LogOut className="h-3.5 w-3.5" strokeWidth={1.9} />
+                  </IconButton>
+                </Tooltip>
+              ) : (
+                <Tooltip content="扫码登录 B站">
+                  <IconButton size="sm" variant="soft" onClick={() => setLoginOpen(true)}>
+                    <LogIn className="h-3.5 w-3.5" strokeWidth={1.9} />
+                  </IconButton>
+                </Tooltip>
+              )}
+            </div>
+          </div>
+        </aside>
+
+        {/* Main Content */}
+        <main className="flex flex-1 min-w-0 flex-col overflow-hidden bg-[var(--bm-bg-app)]">
+          {/* Desktop Top Header (>= md) */}
+          <header
+            data-tauri-drag-region
+            className="relative z-30 hidden md:flex h-16 shrink-0 items-center justify-between gap-4 border-b border-[var(--bm-border)] bg-[var(--bm-bg-header)] px-6 backdrop-blur-md"
+          >
+            <SearchBox
+              value={queryInput}
+              loading={searching}
+              onChange={setQueryInput}
+              onSearch={(kw) => void executeSearch(kw)}
+              className="max-w-lg"
+            />
+
+            <div className="flex items-center gap-2 shrink-0">
+              {!user && (
+                <Button variant="soft" size="sm" onClick={() => setLoginOpen(true)}>
+                  扫码登录
+                </Button>
+              )}
+              <ThemeToggle />
+            </div>
+          </header>
+
+          {/* Mobile Clean Header (< md) */}
+          <header className="bm-safe-top flex md:hidden shrink-0 items-center justify-between px-5 pb-2 pt-3 bg-[var(--bm-bg-header)] backdrop-blur-xl">
+            <div className="flex items-center gap-2.5">
+              <BrandLogo variant={logoVariant} size="sm" />
+              {view.type !== 'search' && view.type !== 'import' && (
+                <span className="text-[17px] font-bold tracking-tight text-[var(--bm-text-primary)]">
+                  {view.type === 'favorites' ||
+                  view.type === 'playlist' ||
+                  view.type === 'artists'
+                    ? '我的曲库'
+                    : view.type === 'artist'
+                      ? view.name || 'UP 主主页'
+                      : '设置'}
+                </span>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <ThemeToggle />
+              <button
+                type="button"
+                onClick={() => (user ? setView({ type: 'settings' }) : setLoginOpen(true))}
+                aria-label="Account"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full cursor-pointer transition-transform active:scale-95"
+              >
+                <Avatar src={user?.face} alt={user?.uname} size="md" />
+              </button>
+            </div>
+          </header>
+
+          {/* Mobile Inline Search Capsule (only on Discover: search / import) */}
+          {(view.type === 'search' || view.type === 'import') && (
+            <div className="relative z-30 flex md:hidden items-center px-5 pb-3 pt-1">
+              <SearchBox
+                value={queryInput}
+                loading={searching}
+                onChange={setQueryInput}
+                onSearch={(kw) => void executeSearch(kw)}
+                placeholder="搜歌名 / UP主，或粘贴 BV 号..."
+                roundedButton
+              />
+            </div>
+          )}
+
+          {/* Mobile Library Segmented Switcher (Local Playlists | Bilibili Favorites | Artists) */}
+          {(view.type === 'playlist' || view.type === 'favorites' || view.type === 'artists') && (
+            <div className="flex md:hidden px-5 pb-2 pt-1">
+              <div className="relative grid w-full grid-cols-3 rounded-full bg-[var(--bm-bg-subtle)] p-1 border border-[var(--bm-border)]">
+                {/* Sliding active thumb */}
+                <span
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-[var(--bm-bg-elevated)] shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  style={{
+                    transform: `translateX(${
+                      view.type === 'artists' ? 200 : view.type === 'favorites' ? 100 : 0
+                    }%)`,
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setView({ type: 'playlist', playlistId: defaultPlaylistId })}
+                  className={`relative z-10 rounded-full py-1.5 text-xs font-semibold transition-colors duration-200 cursor-pointer ${
+                    view.type === 'playlist'
+                      ? 'text-[var(--bm-brand)]'
+                      : 'text-[var(--bm-text-secondary)]'
+                  }`}
+                >
+                  本地歌单
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView({ type: 'favorites' })}
+                  className={`relative z-10 rounded-full py-1.5 text-xs font-semibold transition-colors duration-200 cursor-pointer ${
+                    view.type === 'favorites'
+                      ? 'text-[var(--bm-brand)]'
+                      : 'text-[var(--bm-text-secondary)]'
+                  }`}
+                >
+                  B站收藏夹
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView({ type: 'artists' })}
+                  className={`relative z-10 rounded-full py-1.5 text-xs font-semibold transition-colors duration-200 cursor-pointer ${
+                    view.type === 'artists'
+                      ? 'text-[var(--bm-brand)]'
+                      : 'text-[var(--bm-text-secondary)]'
+                  }`}
+                >
+                  音乐 UP 主
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* Error Banner */}
+          {(localError || error) && (
+            <div className="mx-3.5 md:mx-6 mt-3 flex items-center justify-between gap-3 rounded-xl border border-[var(--bm-danger-border)] bg-[var(--bm-danger-soft)] px-4 py-2.5 text-xs text-[var(--bm-danger)]">
+              <span className="min-w-0 truncate">{localError || error}</span>
+              <div className="flex items-center gap-3 shrink-0">
+                {!user && (localError || error || '').includes('频控') && (
+                  <button
+                    type="button"
+                    onClick={() => setLoginOpen(true)}
+                    className="font-semibold text-[var(--bm-brand)] underline cursor-pointer"
+                  >
+                    扫码登录
+                  </button>
+                )}
+                <button
+                  onClick={() => {
+                    setLocalError(null);
+                    clearError();
+                  }}
+                  className="font-medium underline cursor-pointer"
+                >
+                  关闭
+                </button>
+              </div>
+            </div>
+          )}
+
+          {/* View Body (extra bottom padding on mobile so content scrolls cleanly behind floating glass dock) */}
+          <div className="flex-1 overflow-y-auto px-4 pt-3 pb-40 md:px-6 md:py-6">
+            <div
+              key={view.type === 'playlist' ? `playlist_${view.playlistId}` : view.type}
+              className="bm-view-enter h-full"
+            >
+            {/* 1. Search & Daily Music Recommendations View */}
+            {view.type === 'search' &&
+              (searching ? (
+                <div className="space-y-3">
+                  <div className="px-1 text-sm font-bold text-[var(--bm-text-primary)]">
+                    正在搜索...
+                  </div>
+                  <TrackListSkeleton rows={8} />
+                </div>
+              ) : searchResults.length > 0 ? (
+                <div className="space-y-3">
+                  <div className="flex items-center justify-between px-1">
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-[15px] font-bold text-[var(--bm-text-primary)]">
+                        搜索结果
+                      </h2>
+                      <span className="text-xs text-[var(--bm-text-muted)]">
+                        {searchResults.length} 条
+                      </span>
+                    </div>
+                    <Button
+                      variant="ghost"
+                      size="sm"
+                      onClick={() => {
+                        setSearchResults([]);
+                        setQueryInput('');
+                      }}
+                    >
+                      返回每日推荐
+                    </Button>
+                  </div>
+
+                  <div className="hidden md:grid grid-cols-[40px_1fr_140px_64px] items-center gap-3 border-b border-[var(--bm-border)] px-3 pb-2 text-[11px] font-medium text-[var(--bm-text-muted)]">
+                    <span className="text-center">#</span>
+                    <span>标题</span>
+                    <span>UP主</span>
+                    <span className="text-right">时长</span>
+                  </div>
+
+                  <div className="space-y-0.5">
+                    {searchResults.map((item, idx) => (
+                      <TrackContextMenu key={item.bvid} bvid={item.bvid}>
+                        <div
+                          onClick={() => void playVideoByBvid(item.bvid)}
+                          className="group flex md:grid md:grid-cols-[40px_1fr_140px_64px] items-center justify-between gap-3 rounded-xl px-2.5 md:px-3 py-2 transition-colors hover:bg-[var(--bm-bg-hover)] cursor-pointer"
+                        >
+                          <div className="hidden md:flex items-center justify-center text-xs tabular-nums text-[var(--bm-text-muted)]">
+                            <span className="group-hover:hidden">{idx + 1}</span>
+                            <Play className="hidden h-3.5 w-3.5 fill-current text-[var(--bm-brand)] group-hover:block translate-x-[1px]" />
+                          </div>
+                          <div className="flex min-w-0 flex-1 items-center gap-3">
+                            <CoverArt src={item.cover} alt={item.title} size="sm" />
+                            <div className="min-w-0 flex-1">
+                              <p className="truncate text-[13px] font-medium text-[var(--bm-text-primary)]">
+                                {item.title}
+                              </p>
+                              <p className="mt-0.5 truncate text-[11px] text-[var(--bm-text-muted)]">
+                                <span className="md:hidden">{item.author} · </span>
+                                {formatPlayCount(item.playCount)} 播放 · {formatDuration(item.duration)}
+                              </p>
+                            </div>
+                          </div>
+                          <span
+                            onClick={(e) => {
+                              if (item.authorMid) {
+                                e.stopPropagation();
+                                setView({ type: 'artist', mid: item.authorMid, name: item.author });
+                              }
+                            }}
+                            className="hidden md:block truncate text-xs text-[var(--bm-text-secondary)] hover:text-[var(--bm-brand)] hover:underline"
+                          >
+                            {item.author}
+                          </span>
+                          <div className="flex items-center gap-1 md:justify-end shrink-0">
+                            <span className="hidden md:inline text-xs tabular-nums text-[var(--bm-text-muted)]">
+                              {formatDuration(item.duration)}
+                            </span>
+                            <IconButton
+                              size="sm"
+                              className="md:hidden"
+                              aria-label="收藏到歌单"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void addVideoToPlaylistByBvid(defaultPlaylistId, item.bvid);
+                              }}
+                            >
+                              <Heart className="h-4 w-4" strokeWidth={1.85} />
+                            </IconButton>
+                          </div>
+                        </div>
+                      </TrackContextMenu>
+                    ))}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-5">
+                  {/* Daily Music Recommendation Hero Banner */}
+                  <div className="relative overflow-hidden rounded-2xl border border-[var(--bm-border)] bg-gradient-to-br from-[var(--bm-brand-soft)] via-[var(--bm-bg-elevated)] to-[var(--bm-bg-elevated)] p-4 sm:p-5">
+                    <div className="flex items-center gap-4">
+                      {/* Calendar Date Badge */}
+                      <div className="flex h-16 w-16 shrink-0 flex-col items-center justify-center rounded-2xl bg-gradient-to-br from-[#ff85a8] to-[#fb7299] text-white shadow-[var(--bm-shadow-brand)]">
+                        <span className="text-[10px] font-semibold uppercase tracking-wider opacity-90">
+                          {new Date().getMonth() + 1}月
+                        </span>
+                        <span className="text-2xl font-bold leading-none tabular-nums">
+                          {new Date().getDate()}
+                        </span>
+                      </div>
+
+                      <div className="min-w-0 flex-1">
+                        <h2 className="text-base sm:text-lg font-bold text-[var(--bm-text-primary)]">
+                          每日音乐推荐
+                        </h2>
+                        <p className="mt-0.5 text-xs text-[var(--bm-text-muted)]">
+                          精选 B站音乐区热门作品 · 点击即听
+                        </p>
+                        <div className="mt-3 flex items-center gap-2">
+                          <Button
+                            size="sm"
+                            disabled={dailyTracks.length === 0}
+                            icon={<Play className="h-3.5 w-3.5 fill-current translate-x-[1px]" />}
+                            onClick={() => void addTracks(dailyTracks, true)}
+                          >
+                            播放全部
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            loading={loadingDaily}
+                            icon={<RefreshCw className="h-3.5 w-3.5" />}
+                            onClick={() => void loadDailyRecommendations((dailyPage % 5) + 1)}
+                          >
+                            换一批
+                          </Button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* Daily Recommended Tracks List */}
+                  {loadingDaily && dailyTracks.length === 0 ? (
+                    <TrackListSkeleton rows={8} />
+                  ) : dailyTracks.length > 0 ? (
+                    <div className="space-y-0.5">
+                      <div className="hidden md:grid grid-cols-[40px_1fr_140px_64px] items-center gap-3 border-b border-[var(--bm-border)] px-3 pb-2 text-[11px] font-medium text-[var(--bm-text-muted)]">
+                        <span className="text-center">#</span>
+                        <span>歌曲</span>
+                        <span>UP主</span>
+                        <span className="text-right">时长</span>
+                      </div>
+
+                      {dailyTracks.map((track, idx) => {
+                        const active = currentTrack?.id === track.id;
+                        return (
+                          <TrackContextMenu key={track.id} track={track}>
+                            <div
+                              onClick={() => void addTracks([track], true)}
+                              className={`group flex md:grid md:grid-cols-[40px_1fr_140px_64px] items-center justify-between gap-3 rounded-xl px-2.5 md:px-3 py-2 transition-colors cursor-pointer ${
+                                active
+                                  ? 'bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]'
+                                  : 'hover:bg-[var(--bm-bg-hover)]'
+                              }`}
+                            >
+                              <div className="hidden md:flex items-center justify-center text-xs tabular-nums text-[var(--bm-text-muted)]">
+                                {active && isPlaying ? (
+                                  <PlayingEqualizer />
+                                ) : (
+                                  <>
+                                    <span className="group-hover:hidden">{idx + 1}</span>
+                                    <Play className="hidden h-3.5 w-3.5 fill-current text-[var(--bm-brand)] group-hover:block translate-x-[1px]" />
+                                  </>
+                                )}
+                              </div>
+
+                              <div className="flex min-w-0 flex-1 items-center gap-3">
+                                <CoverArt
+                                  src={track.cover}
+                                  alt={track.title}
+                                  size="sm"
+                                  playing={active && isPlaying}
+                                />
+                                <div className="min-w-0 flex-1">
+                                  <p className="truncate text-[13px] font-medium">
+                                    {track.title}
+                                  </p>
+                                  <p className="mt-0.5 truncate text-[11px] text-[var(--bm-text-muted)]">
+                                    <span
+                                      onClick={(e) => {
+                                        if (track.authorMid) {
+                                          e.stopPropagation();
+                                          setView({
+                                            type: 'artist',
+                                            mid: track.authorMid,
+                                            name: track.author,
+                                          });
+                                        }
+                                      }}
+                                      className="md:hidden hover:text-[var(--bm-brand)]"
+                                    >
+                                      {track.author}
+                                    </span>
+                                    {track.subtitle ? (
+                                      <span>
+                                        <span className="md:hidden"> · </span>
+                                        {track.subtitle}
+                                      </span>
+                                    ) : null}
+                                    <span className="md:hidden">
+                                      {' '}
+                                      · {formatDuration(track.duration)}
+                                    </span>
+                                  </p>
+                                </div>
+                              </div>
+
+                              <span
+                                onClick={(e) => {
+                                  if (track.authorMid) {
+                                    e.stopPropagation();
+                                    setView({
+                                      type: 'artist',
+                                      mid: track.authorMid,
+                                      name: track.author,
+                                    });
+                                  }
+                                }}
+                                className="hidden md:block truncate text-xs text-[var(--bm-text-secondary)] hover:text-[var(--bm-brand)] hover:underline"
+                              >
+                                {track.author}
+                              </span>
+
+                              <div className="flex items-center gap-1 md:justify-end shrink-0">
+                                <span className="hidden md:inline text-xs tabular-nums text-[var(--bm-text-muted)]">
+                                  {formatDuration(track.duration)}
+                                </span>
+                                <IconButton
+                                  size="sm"
+                                  className="md:hidden"
+                                  aria-label="收藏到歌单"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    void addTrackToPlaylist(defaultPlaylistId, track);
+                                  }}
+                                >
+                                  <Heart className="h-4 w-4" strokeWidth={1.85} />
+                                </IconButton>
+                              </div>
+                            </div>
+                          </TrackContextMenu>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <EmptyState
+                      icon={<Search className="h-6 w-6" strokeWidth={1.8} />}
+                      title="把哔哩哔哩音乐视频当作 MP3 听"
+                      description="在顶部搜索框输入歌名、歌手或 UP 主搜索全站作品，或直接粘贴 BV 号秒播。"
+                      action={
+                        <Button
+                          size="sm"
+                          variant="soft"
+                          onClick={() => void loadDailyRecommendations(1)}
+                        >
+                          重新加载每日推荐
+                        </Button>
+                      }
+                    />
+                  )}
+                </div>
+              ))}
+
+            {/* 2. BV / URL Import View */}
+            {view.type === 'import' &&
+              (searching ? (
+                <div className="space-y-5">
+                  <DetailHeroSkeleton mediaShape="rounded" />
+                  <TrackListSkeleton rows={6} />
+                </div>
+              ) : parsedVideo ? (
+                <div className="space-y-5">
+                  <div className="flex flex-col sm:flex-row gap-4 sm:gap-5 rounded-2xl border border-[var(--bm-border)] bg-gradient-to-r from-[var(--bm-brand-soft)]/55 to-transparent p-4 sm:p-5">
+                    <CoverArt src={parsedVideo.cover} alt={parsedVideo.title} size="lg" />
+                    <div className="flex min-w-0 flex-1 flex-col justify-between py-0.5">
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <Badge>{parsedVideo.bvid}</Badge>
+                          <Badge variant="neutral">共 {parsedTracks.length} P</Badge>
+                        </div>
+                        <h2 className="mt-2 line-clamp-2 text-base sm:text-lg font-bold text-[var(--bm-text-primary)] leading-snug">
+                          {parsedVideo.title}
+                        </h2>
+                        <p className="mt-1 text-xs text-[var(--bm-text-secondary)]">
+                          UP主：{parsedVideo.author}
+                        </p>
+                      </div>
+
+                      <div className="mt-4 flex items-center gap-2.5">
+                        <Button
+                          icon={<Play className="h-3.5 w-3.5 fill-current translate-x-[1px]" />}
+                          onClick={() => void addTracks(parsedTracks, true)}
+                        >
+                          播放全部
+                        </Button>
+                        <Button
+                          variant="outline"
+                          icon={<Plus className="h-4 w-4" />}
+                          onClick={() => void addTracks(parsedTracks, false)}
+                        >
+                          加入队列
+                        </Button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1">
+                    {parsedTracks.map((track) => {
+                      const active = currentTrack?.id === track.id;
+                      return (
+                        <TrackContextMenu key={track.id} track={track}>
+                          <div
+                            onClick={() => void addTracks([track], true)}
+                            className={`group flex items-center justify-between gap-3 rounded-xl px-3 py-2.5 transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]'
+                                : 'hover:bg-[var(--bm-bg-hover)]'
+                            }`}
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                              <div className="flex w-7 shrink-0 items-center justify-center text-xs tabular-nums text-[var(--bm-text-muted)]">
+                                {active && isPlaying ? (
+                                  <PlayingEqualizer />
+                                ) : (
+                                  <span>P{track.page}</span>
+                                )}
+                              </div>
+                              <p className="truncate text-[13px] font-medium">{track.title}</p>
+                            </div>
+                            <div className="flex items-center gap-2 shrink-0">
+                              <span className="text-xs tabular-nums text-[var(--bm-text-muted)]">
+                                {formatDuration(track.duration)}
+                              </span>
+                              <IconButton
+                                size="sm"
+                                className="md:hidden"
+                                aria-label="收藏到歌单"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void addTrackToPlaylist(defaultPlaylistId, track);
+                                }}
+                              >
+                                <Heart className="h-4 w-4" strokeWidth={1.85} />
+                              </IconButton>
+                            </div>
+                          </div>
+                        </TrackContextMenu>
+                      );
+                    })}
+                  </div>
+                </div>
+              ) : (
+                <div className="flex h-full items-center justify-center">
+                  <EmptyState
+                    icon={<Disc3 className="h-6 w-6" strokeWidth={1.8} />}
+                    title="粘贴任意 B站视频链接或 BV 号"
+                    description="支持自动展开多分P音乐合集，点击任意分P即可直接拉取 DASH 音频流播放。"
+                  />
+                </div>
+              ))}
+
+            {/* 3. Bilibili Favorites View */}
+            {view.type === 'favorites' &&
+              (!user ? (
+                <div className="flex h-full items-center justify-center">
+                  <EmptyState
+                    icon={<FolderHeart className="h-6 w-6" strokeWidth={1.8} />}
+                    title="登录 B站账号以同步个人收藏夹"
+                    description="扫码登录后即可一键浏览你的全部 B站收藏夹，直接当歌单听或转存到本地歌单。"
+                    action={<Button onClick={() => setLoginOpen(true)}>扫码登录哔哩哔哩</Button>}
+                  />
+                </div>
+              ) : (
+                <div className="space-y-4">
+                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                    {favFolders.map((folder) => {
+                      const active = folder.id === activeFolderId;
+                      return (
+                        <button
+                          key={folder.id}
+                          onClick={() => setActiveFolderId(folder.id)}
+                          className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                            active
+                              ? 'bg-[var(--bm-brand)] text-white shadow-[var(--bm-shadow-brand)]'
+                              : 'bg-[var(--bm-bg-subtle)] text-[var(--bm-text-secondary)] hover:bg-[var(--bm-bg-hover)]'
+                          }`}
+                        >
+                          {folder.title} ({folder.mediaCount})
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {loadingFavs ? (
+                    <TrackListSkeleton rows={8} />
+                  ) : favMedias.length === 0 ? (
+                    <EmptyState
+                      icon={<FolderHeart className="h-6 w-6" strokeWidth={1.8} />}
+                      title="这个收藏夹里还没有视频"
+                    />
+                  ) : (
+                    <div className="space-y-0.5">
+                      {favMedias.map((m, idx) => (
+                        <TrackContextMenu key={m.bvid} bvid={m.bvid}>
+                          <div
+                            onClick={() => void playVideoByBvid(m.bvid)}
+                            className="group flex md:grid md:grid-cols-[40px_1fr_140px_64px] items-center justify-between gap-3 rounded-xl px-2.5 md:px-3 py-2 transition-colors hover:bg-[var(--bm-bg-hover)] cursor-pointer"
+                          >
+                            <div className="hidden md:flex items-center justify-center text-xs tabular-nums text-[var(--bm-text-muted)]">
+                              <span className="group-hover:hidden">{idx + 1}</span>
+                              <Play className="hidden h-3.5 w-3.5 fill-current text-[var(--bm-brand)] group-hover:block translate-x-[1px]" />
+                            </div>
+                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                              <CoverArt src={m.cover} alt={m.title} size="sm" />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[13px] font-medium text-[var(--bm-text-primary)]">
+                                  {m.title}
+                                </p>
+                                <p className="mt-0.5 truncate text-[11px] text-[var(--bm-text-muted)]">
+                                  <span className="md:hidden">{m.author} · </span>
+                                  {formatDuration(m.duration)}
+                                  {m.pageCount > 1 ? ` · 共 ${m.pageCount} P` : ''}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="hidden md:block truncate text-xs text-[var(--bm-text-secondary)]">
+                              {m.author}
+                            </span>
+                            <div className="flex items-center gap-1 md:justify-end shrink-0">
+                              <span className="hidden md:inline text-xs tabular-nums text-[var(--bm-text-muted)]">
+                                {formatDuration(m.duration)}
+                              </span>
+                              <IconButton
+                                size="sm"
+                                className="md:hidden"
+                                aria-label="收藏到本地歌单"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void addVideoToPlaylistByBvid(defaultPlaylistId, m.bvid);
+                                }}
+                              >
+                                <Heart className="h-4 w-4" strokeWidth={1.85} />
+                              </IconButton>
+                            </div>
+                          </div>
+                        </TrackContextMenu>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+
+            {/* 4. Local SQLite Playlist View */}
+            {view.type === 'playlist' && activePlaylist && (
+              <div className="space-y-5">
+                {/* Mobile Playlist Selector Pills */}
+                <div className="flex md:hidden items-center gap-2 overflow-x-auto pb-1">
+                  {playlists.map((pl) => {
+                    const active = pl.id === activePlaylist.id;
+                    return (
+                      <button
+                        key={pl.id}
+                        onClick={() => setView({ type: 'playlist', playlistId: pl.id })}
+                        className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                          active
+                            ? 'bg-[var(--bm-brand)] text-white shadow-[var(--bm-shadow-brand)]'
+                            : 'bg-[var(--bm-bg-subtle)] text-[var(--bm-text-secondary)]'
+                        }`}
+                      >
+                        {pl.name} ({pl.tracks.length})
+                      </button>
+                    );
+                  })}
+                  <Button
+                    variant="soft"
+                    size="sm"
+                    icon={<Plus className="h-3.5 w-3.5" />}
+                    onClick={() => setCreatePlaylistOpen(true)}
+                  >
+                    新建
+                  </Button>
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 rounded-2xl border border-[var(--bm-border)] bg-gradient-to-r from-[var(--bm-brand-soft)]/55 to-transparent p-4 sm:p-5">
+                  <div className="flex items-center gap-4 sm:gap-5 min-w-0">
+                    <CoverArt
+                      src={activePlaylist.cover}
+                      alt={activePlaylist.name}
+                      size="md"
+                      className="sm:h-36 sm:w-36 sm:rounded-2xl"
+                    />
+                    <div className="min-w-0">
+                      <Badge>本地歌单</Badge>
+                      <h2 className="mt-1.5 truncate text-lg sm:text-xl font-bold text-[var(--bm-text-primary)]">
+                        {activePlaylist.name}
+                      </h2>
+                      <p className="mt-0.5 text-xs text-[var(--bm-text-muted)]">
+                        共 {activePlaylist.tracks.length} 首
+                      </p>
+                      <div className="mt-3 flex items-center gap-2">
+                        <Button
+                          size="sm"
+                          disabled={activePlaylist.tracks.length === 0}
+                          icon={<Play className="h-3.5 w-3.5 fill-current translate-x-[1px]" />}
+                          onClick={() => void addTracks(activePlaylist.tracks, true)}
+                        >
+                          播放全部
+                        </Button>
+                        {activePlaylist.id !== 'favorites' && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            icon={<Trash2 className="h-3.5 w-3.5" />}
+                            onClick={() => {
+                              void deletePlaylist(activePlaylist.id);
+                              setView({ type: 'search' });
+                            }}
+                          >
+                            删除
+                          </Button>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {activePlaylist.tracks.length === 0 ? (
+                  <EmptyState
+                    icon={<Music2 className="h-6 w-6" strokeWidth={1.8} />}
+                    title="歌单还是空的"
+                    description="在搜索结果、B站收藏夹或链接解析列表里收藏喜欢的曲目到这里吧。"
+                  />
+                ) : (
+                  <div className="space-y-0.5">
+                    {activePlaylist.tracks.map((track, idx) => {
+                      const active = currentTrack?.id === track.id;
+                      return (
+                        <TrackContextMenu
+                          key={track.id}
+                          track={track}
+                          playlistId={activePlaylist.id}
+                        >
+                          <div
+                            onClick={() => void addTracks([track], true)}
+                            className={`group flex md:grid md:grid-cols-[40px_1fr_140px_64px] items-center justify-between gap-3 rounded-xl px-2.5 md:px-3 py-2 transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]'
+                                : 'hover:bg-[var(--bm-bg-hover)]'
+                            }`}
+                          >
+                            <div className="hidden md:flex items-center justify-center text-xs tabular-nums text-[var(--bm-text-muted)]">
+                              {active && isPlaying ? (
+                                <PlayingEqualizer />
+                              ) : (
+                                <>
+                                  <span className="group-hover:hidden">{idx + 1}</span>
+                                  <Play className="hidden h-3.5 w-3.5 fill-current text-[var(--bm-brand)] group-hover:block translate-x-[1px]" />
+                                </>
+                              )}
+                            </div>
+                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                              <CoverArt src={track.cover} alt={track.title} size="sm" />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[13px] font-medium">{track.title}</p>
+                                <p className="md:hidden truncate text-[11px] text-[var(--bm-text-muted)]">
+                                  {track.author}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="hidden md:block truncate text-xs text-[var(--bm-text-secondary)]">
+                              {track.author}
+                            </span>
+                            <span className="shrink-0 text-right text-xs tabular-nums text-[var(--bm-text-muted)]">
+                              {formatDuration(track.duration)}
+                            </span>
+                          </div>
+                        </TrackContextMenu>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* 5. Favorite Music Artists View */}
+            {view.type === 'artists' &&
+              (favoriteArtists.length === 0 ? (
+                <EmptyState
+                  icon={<Star className="h-6 w-6" strokeWidth={1.8} />}
+                  title="还没有收藏的音乐 UP 主"
+                  description="在每日推荐或搜索结果中点击任意 UP 主的名字进入主页，即可一键本地收藏，随时听 TA 的全部作品。"
+                />
+              ) : (
+                <div className="space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    {favoriteArtists.map((artist) => (
+                      <div
+                        key={artist.mid}
+                        onClick={() =>
+                          setView({ type: 'artist', mid: artist.mid, name: artist.name })
+                        }
+                        className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)] p-3.5 transition-all hover:border-[var(--bm-brand)]/50 hover:bg-[var(--bm-bg-hover)] cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <Avatar src={artist.face} alt={artist.name} size="lg" />
+                          <div className="min-w-0">
+                            <p className="truncate text-sm font-semibold text-[var(--bm-text-primary)]">
+                              {artist.name}
+                            </p>
+                            <p className="mt-0.5 truncate text-xs text-[var(--bm-text-muted)]">
+                              {artist.sign || `UID ${artist.mid}`}
+                            </p>
+                          </div>
+                        </div>
+                        <IconButton
+                          size="sm"
+                          active
+                          aria-label="取消收藏 UP 主"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void toggleFavoriteArtist(artist);
+                          }}
+                        >
+                          <Star className="h-4 w-4 fill-current" />
+                        </IconButton>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+
+            {/* 6. Artist Profile & Videos View */}
+            {view.type === 'artist' && (
+              <ArtistView
+                mid={view.mid}
+                initialName={view.name}
+                onBack={() => setView({ type: 'artists' })}
+              />
+            )}
+
+            {/* 7. Settings View */}
+            {view.type === 'settings' && (
+              <SettingsView
+                logoVariant={logoVariant}
+                onChangeLogoVariant={setLogoVariant}
+                onOpenLogin={() => setLoginOpen(true)}
+              />
+            )}
+            </div>
+          </div>
+        </main>
+      </div>
+
+      {/* Bottom Player Bar (Responsive: Mini bar on Mobile, 3-col bar on Desktop) */}
+      <PlayerBar />
+
+      {/* Mobile Floating Translucent Liquid-Glass 3-Tab Pill Dock (< md) */}
+      <div className="pointer-events-none fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom,0px))] z-30 flex justify-center px-6 md:hidden">
+        <nav
+          aria-label="Primary Mobile Navigation"
+          className="pointer-events-auto relative grid w-full max-w-[276px] grid-cols-3 rounded-full border border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] p-1.5 shadow-[var(--bm-shadow-float)] backdrop-blur-2xl"
+        >
+          {/* Sliding Spring Pink Capsule Indicator */}
+          <span
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-y-1.5 left-1.5 w-[calc((100%-12px)/3)] rounded-full bg-[var(--bm-brand)] shadow-[var(--bm-shadow-brand)] transition-transform duration-300 ease-[cubic-bezier(0.34,1.35,0.64,1)]"
+            style={{
+              transform: `translateX(${
+                view.type === 'settings'
+                  ? 200
+                  : view.type === 'playlist' ||
+                      view.type === 'favorites' ||
+                      view.type === 'artists' ||
+                      view.type === 'artist'
+                    ? 100
+                    : 0
+              }%)`,
+            }}
+          />
+          <FloatingTabPill
+            active={view.type === 'search' || view.type === 'import'}
+            icon={<Search className="h-[17px] w-[17px]" strokeWidth={2.1} />}
+            label="发现"
+            onClick={() => setView({ type: 'search' })}
+          />
+          <FloatingTabPill
+            active={
+              view.type === 'playlist' ||
+              view.type === 'favorites' ||
+              view.type === 'artists' ||
+              view.type === 'artist'
+            }
+            icon={<Heart className="h-[17px] w-[17px]" strokeWidth={2.1} />}
+            label="曲库"
+            onClick={() => setView({ type: 'playlist', playlistId: defaultPlaylistId })}
+          />
+          <FloatingTabPill
+            active={view.type === 'settings'}
+            icon={<Settings className="h-[17px] w-[17px]" strokeWidth={2.1} />}
+            label="设置"
+            onClick={() => setView({ type: 'settings' })}
+          />
+        </nav>
+      </div>
+
+      {/* Right Queue Drawer */}
+      <QueueSheet />
+
+      {/* Modals */}
+      <LoginModal open={loginOpen} onClose={() => setLoginOpen(false)} />
+      <CreatePlaylistModal
+        open={createPlaylistOpen}
+        onClose={() => setCreatePlaylistOpen(false)}
+        onCreated={(playlistId) => setView({ type: 'playlist', playlistId })}
+      />
+    </div>
+  );
+}
+
+function SidebarNavButton({
+  active,
+  icon,
+  label,
+  badge,
+  onClick,
+}: {
+  active: boolean;
+  icon: React.ReactNode;
+  label: string;
+  badge?: React.ReactNode;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      onClick={onClick}
+      className={`relative flex h-9 w-full items-center justify-between gap-2 rounded-xl px-3 text-[13px] font-medium transition-colors cursor-pointer ${
+        active
+          ? 'bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]'
+          : 'text-[var(--bm-text-secondary)] hover:bg-[var(--bm-bg-hover)] hover:text-[var(--bm-text-primary)]'
+      }`}
+    >
+      {active && (
+        <span className="absolute left-0 top-1/2 h-4 w-[3px] -translate-y-1/2 rounded-r-full bg-[var(--bm-brand)]" />
+      )}
+      <span className="flex min-w-0 items-center gap-2.5">
+        <span className="inline-flex shrink-0 items-center justify-center">{icon}</span>
+        <span className="truncate">{label}</span>
+      </span>
+      {badge && <span className="shrink-0">{badge}</span>}
+    </button>
+  );
+}
+
+function FloatingTabPill({
+  active,
+  icon,
+  label,
+  onClick,
+}: {
+  active: boolean;
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`relative z-10 flex h-11 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors duration-200 cursor-pointer active:scale-95 ${
+        active
+          ? 'text-white'
+          : 'text-[var(--bm-text-secondary)] hover:text-[var(--bm-text-primary)]'
+      }`}
+    >
+      <span
+        className={`inline-flex shrink-0 items-center justify-center transition-transform duration-200 ${
+          active ? 'scale-105' : 'scale-100'
+        }`}
+      >
+        {icon}
+      </span>
+      <span>{label}</span>
+    </button>
+  );
+}
+
+export default App;

@@ -1,0 +1,536 @@
+import { create } from 'zustand';
+import {
+  videoInfoToTracks,
+  type Artist,
+  type Playlist,
+  type PlayMode,
+  type SkipSegment,
+  type Track,
+  type TrackTrim,
+  type UserProfile,
+} from '@bili-music/shared';
+import { biliApi } from '../lib/tauri';
+
+interface PlayerStore {
+  // Queue & Playback
+  queue: Track[];
+  currentIndex: number;
+  isPlaying: boolean;
+  isLoadingStream: boolean;
+  streamUrl: string | null;
+  qualityLabel: string;
+  playMode: PlayMode;
+  volume: number;
+  error: string | null;
+  queueSheetOpen: boolean;
+
+  // Bilibili Recommendations, Official Chapters & Custom Track Trim
+  relatedTracks: Track[];
+  loadingRelated: boolean;
+  playedBvids: string[];
+  skipSegments: SkipSegment[];
+  currentTrim: TrackTrim | null;
+
+  // Auth & Settings
+  user: UserProfile | null;
+  authChecked: boolean;
+  syncBiliHistory: boolean;
+  autoContinueBili: boolean;
+  autoSkipIntroOutro: boolean;
+  localAudioCache: boolean;
+
+  // Local SQLite Playlists & Favorite Artists
+  playlists: Playlist[];
+  favoriteArtists: Artist[];
+
+  // Actions
+  bootstrap: () => Promise<void>;
+  setUser: (user: UserProfile | null) => void;
+  logout: () => Promise<void>;
+  setSyncBiliHistory: (enabled: boolean) => Promise<void>;
+  setAutoContinueBili: (enabled: boolean) => Promise<void>;
+  setAutoSkipIntroOutro: (enabled: boolean) => Promise<void>;
+  setLocalAudioCache: (enabled: boolean) => Promise<void>;
+  setCurrentTrackTrim: (startSec: number | null, endSec: number | null) => Promise<void>;
+  clearCurrentTrackTrim: () => Promise<void>;
+  setQueueSheetOpen: (open: boolean) => void;
+  refreshRelatedForCurrent: () => Promise<void>;
+
+  // Playlist actions
+  loadPlaylists: () => Promise<void>;
+  createPlaylist: (name: string, description?: string) => Promise<Playlist | null>;
+  deletePlaylist: (playlistId: string) => Promise<void>;
+  addTrackToPlaylist: (playlistId: string, track: Track) => Promise<void>;
+  removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
+
+  // Favorite Artist actions
+  toggleFavoriteArtist: (artist: Artist) => Promise<void>;
+  syncFavoriteArtistProfile: (artist: Artist) => Promise<void>;
+
+  // Queue & play actions
+  addTracks: (tracks: Track[], playFirst?: boolean) => Promise<void>;
+  playNext: (track: Track) => void;
+  playVideoByBvid: (bvid: string) => Promise<void>;
+  addVideoToPlaylistByBvid: (playlistId: string, bvid: string) => Promise<void>;
+  playTrackAt: (index: number) => Promise<void>;
+  removeTrackAt: (index: number) => void;
+  clearQueue: () => void;
+  setIsPlaying: (playing: boolean) => void;
+  togglePlayMode: () => void;
+  setVolume: (v: number) => void;
+  nextTrack: () => Promise<void>;
+  prevTrack: () => Promise<void>;
+  retryCurrentTrack: () => Promise<void>;
+  setError: (error: string | null) => void;
+  clearError: () => void;
+}
+
+export const usePlayerStore = create<PlayerStore>((set, get) => ({
+  queue: [],
+  currentIndex: -1,
+  isPlaying: false,
+  isLoadingStream: false,
+  streamUrl: null,
+  qualityLabel: '',
+  playMode: 'list',
+  volume: 0.85,
+  error: null,
+  queueSheetOpen: false,
+
+  relatedTracks: [],
+  loadingRelated: false,
+  playedBvids: [],
+  skipSegments: [],
+  currentTrim: null,
+
+  user: null,
+  authChecked: false,
+  syncBiliHistory: false,
+  autoContinueBili: true,
+  autoSkipIntroOutro: true,
+  localAudioCache: true,
+
+  playlists: [],
+  favoriteArtists: [],
+
+  bootstrap: async () => {
+    try {
+      const [
+        user,
+        playlists,
+        favoriteArtists,
+        syncSetting,
+        autoContinueSetting,
+        autoSkipSetting,
+        localCacheSetting,
+      ] = await Promise.all([
+        biliApi.getAuthUser().catch(() => null),
+        biliApi.listPlaylists().catch(() => []),
+        biliApi.listFavoriteArtists().catch(() => []),
+        biliApi.getSetting('sync_bili_history').catch(() => null),
+        biliApi.getSetting('auto_continue_bili').catch(() => null),
+        biliApi.getSetting('auto_skip_intro_outro').catch(() => null),
+        biliApi.getSetting('local_audio_cache').catch(() => null),
+      ]);
+      set({
+        user,
+        playlists,
+        favoriteArtists,
+        syncBiliHistory: syncSetting === 'true',
+        autoContinueBili: autoContinueSetting !== 'false',
+        autoSkipIntroOutro: autoSkipSetting !== 'false',
+        localAudioCache: localCacheSetting !== 'false',
+        authChecked: true,
+      });
+    } catch {
+      set({ authChecked: true });
+    }
+  },
+
+  setUser: (user) => set({ user }),
+
+  logout: async () => {
+    try {
+      await biliApi.logoutAccount();
+    } finally {
+      set({ user: null });
+    }
+  },
+
+  setSyncBiliHistory: async (enabled) => {
+    set({ syncBiliHistory: enabled });
+    try {
+      await biliApi.setSetting('sync_bili_history', enabled ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+  },
+
+  setAutoContinueBili: async (enabled) => {
+    set({ autoContinueBili: enabled });
+    try {
+      await biliApi.setSetting('auto_continue_bili', enabled ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+  },
+
+  setAutoSkipIntroOutro: async (enabled) => {
+    set({ autoSkipIntroOutro: enabled });
+    try {
+      await biliApi.setSetting('auto_skip_intro_outro', enabled ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+  },
+
+  setLocalAudioCache: async (enabled) => {
+    set({ localAudioCache: enabled });
+    try {
+      await biliApi.setSetting('local_audio_cache', enabled ? 'true' : 'false');
+    } catch {
+      // ignore
+    }
+  },
+
+  setCurrentTrackTrim: async (startSec, endSec) => {
+    const { queue, currentIndex } = get();
+    const track = currentIndex >= 0 ? queue[currentIndex] : null;
+    if (!track) return;
+    try {
+      const saved = await biliApi.setTrackTrim(track.id, startSec, endSec);
+      set({ currentTrim: saved });
+    } catch {
+      // ignore
+    }
+  },
+
+  clearCurrentTrackTrim: async () => {
+    const { queue, currentIndex } = get();
+    const track = currentIndex >= 0 ? queue[currentIndex] : null;
+    if (!track) return;
+    try {
+      await biliApi.clearTrackTrim(track.id);
+      set({ currentTrim: null });
+    } catch {
+      // ignore
+    }
+  },
+
+  setQueueSheetOpen: (queueSheetOpen) => set({ queueSheetOpen }),
+
+  refreshRelatedForCurrent: async () => {
+    const { queue, currentIndex } = get();
+    const track = currentIndex >= 0 ? queue[currentIndex] : null;
+    if (!track) {
+      set({ relatedTracks: [], loadingRelated: false });
+      return;
+    }
+
+    set({ loadingRelated: true });
+    try {
+      const items = await biliApi.getRelatedTracks(track.bvid);
+      // Only commit if still on the same track
+      const latest = get();
+      if (latest.queue[latest.currentIndex]?.bvid === track.bvid) {
+        set({ relatedTracks: items, loadingRelated: false });
+      }
+    } catch {
+      set({ loadingRelated: false });
+    }
+  },
+
+  loadPlaylists: async () => {
+    try {
+      const playlists = await biliApi.listPlaylists();
+      set({ playlists });
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  createPlaylist: async (name, description) => {
+    try {
+      const created = await biliApi.createPlaylist(name, description);
+      await get().loadPlaylists();
+      return created;
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+      return null;
+    }
+  },
+
+  deletePlaylist: async (playlistId) => {
+    try {
+      await biliApi.deletePlaylist(playlistId);
+      await get().loadPlaylists();
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  addTrackToPlaylist: async (playlistId, track) => {
+    try {
+      await biliApi.addTrackToPlaylist(playlistId, track);
+      await get().loadPlaylists();
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  removeTrackFromPlaylist: async (playlistId, trackId) => {
+    try {
+      await biliApi.removeTrackFromPlaylist(playlistId, trackId);
+      await get().loadPlaylists();
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  toggleFavoriteArtist: async (artist) => {
+    const exists = get().favoriteArtists.some((a) => a.mid === artist.mid);
+    try {
+      if (exists) {
+        await biliApi.removeFavoriteArtist(artist.mid);
+      } else {
+        await biliApi.saveFavoriteArtist(artist);
+      }
+      const next = await biliApi.listFavoriteArtists();
+      set({ favoriteArtists: next });
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  syncFavoriteArtistProfile: async (artist) => {
+    const existing = get().favoriteArtists.find((a) => a.mid === artist.mid);
+    if (!existing) return;
+    if (existing.face === artist.face && existing.name === artist.name) return;
+    try {
+      await biliApi.saveFavoriteArtist(artist);
+      const next = await biliApi.listFavoriteArtists();
+      set({ favoriteArtists: next });
+    } catch {
+      // ignore
+    }
+  },
+
+  addTracks: async (tracks, playFirst = false) => {
+    if (tracks.length === 0) return;
+    const { queue } = get();
+    const existingIds = new Set(queue.map((t) => t.id));
+    const uniqueNew = tracks.filter((t) => !existingIds.has(t.id));
+    const nextQueue = [...queue, ...uniqueNew];
+
+    set({ queue: nextQueue });
+
+    if (playFirst) {
+      const targetIdx = nextQueue.findIndex((t) => t.id === tracks[0].id);
+      if (targetIdx >= 0) {
+        await get().playTrackAt(targetIdx);
+      }
+    }
+  },
+
+  playNext: (track) => {
+    const { queue, currentIndex } = get();
+    const filtered = queue.filter((t) => t.id !== track.id);
+    const insertIdx = currentIndex >= 0 ? Math.min(currentIndex + 1, filtered.length) : 0;
+    filtered.splice(insertIdx, 0, track);
+
+    let nextCurrentIndex = currentIndex;
+    if (currentIndex >= 0) {
+      const curId = queue[currentIndex]?.id;
+      nextCurrentIndex = filtered.findIndex((t) => t.id === curId);
+    }
+
+    set({ queue: filtered, currentIndex: nextCurrentIndex });
+  },
+
+  playVideoByBvid: async (bvid) => {
+    set({ isLoadingStream: true, error: null });
+    try {
+      const info = await biliApi.parseVideo(bvid);
+      const tracks = videoInfoToTracks(info);
+      await get().addTracks(tracks, true);
+    } catch (err) {
+      set({
+        isLoadingStream: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  },
+
+  addVideoToPlaylistByBvid: async (playlistId, bvid) => {
+    try {
+      const info = await biliApi.parseVideo(bvid);
+      const tracks = videoInfoToTracks(info);
+      for (const track of tracks) {
+        await biliApi.addTrackToPlaylist(playlistId, track);
+      }
+      await get().loadPlaylists();
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  playTrackAt: async (index) => {
+    const { queue, user, syncBiliHistory, playedBvids } = get();
+    const track = queue[index];
+    if (!track) return;
+
+    const nextPlayed = playedBvids.includes(track.bvid)
+      ? playedBvids
+      : [...playedBvids.slice(-50), track.bvid];
+
+    set({
+      currentIndex: index,
+      isLoadingStream: true,
+      error: null,
+      isPlaying: false,
+      playedBvids: nextPlayed,
+      skipSegments: [],
+      currentTrim: null,
+    });
+
+    try {
+      const meta = await biliApi.getAudioMeta(track.bvid, track.cid);
+      const separator = meta.streamUrl.includes('?') ? '&' : '?';
+      set({
+        streamUrl: `${meta.streamUrl}${separator}_t=${Date.now()}`,
+        qualityLabel: meta.qualityLabel,
+        isLoadingStream: false,
+        isPlaying: true,
+      });
+
+      if (user && syncBiliHistory && track.aid) {
+        void biliApi.reportPlayHistory(track.aid, track.cid, 0).catch(() => {});
+      }
+
+      // Preload Bilibili related recommendations, official chapter segments, custom trim & next track URL
+      const upcoming = get().queue[index + 1];
+      if (upcoming) {
+        void biliApi.prefetchAudio(upcoming.bvid, upcoming.cid).catch(() => {});
+      }
+      void get().refreshRelatedForCurrent();
+      void Promise.all([
+        biliApi.getSkipSegments(track.bvid, track.cid).catch(() => []),
+        biliApi.getTrackTrim(track.id).catch(() => null),
+      ]).then(([segments, trim]) => {
+        const latest = get();
+        if (latest.queue[latest.currentIndex]?.id === track.id) {
+          set({ skipSegments: segments, currentTrim: trim });
+        }
+      });
+    } catch (err) {
+      set({
+        isLoadingStream: false,
+        isPlaying: false,
+        error: err instanceof Error ? err.message : String(err),
+      });
+    }
+  },
+
+  removeTrackAt: (index) => {
+    const { queue, currentIndex } = get();
+    const nextQueue = queue.filter((_, i) => i !== index);
+    if (index === currentIndex) {
+      set({
+        queue: nextQueue,
+        currentIndex: -1,
+        streamUrl: null,
+        isPlaying: false,
+      });
+    } else if (index < currentIndex) {
+      set({ queue: nextQueue, currentIndex: currentIndex - 1 });
+    } else {
+      set({ queue: nextQueue });
+    }
+  },
+
+  clearQueue: () =>
+    set({
+      queue: [],
+      currentIndex: -1,
+      streamUrl: null,
+      isPlaying: false,
+      qualityLabel: '',
+      relatedTracks: [],
+    }),
+
+  setIsPlaying: (isPlaying) => set({ isPlaying }),
+
+  togglePlayMode: () => {
+    const order: PlayMode[] = ['list', 'single', 'shuffle'];
+    const current = get().playMode;
+    const next = order[(order.indexOf(current) + 1) % order.length];
+    set({ playMode: next });
+  },
+
+  setVolume: (volume) => set({ volume: Math.min(1, Math.max(0, volume)) }),
+
+  nextTrack: async () => {
+    const { queue, currentIndex, playMode, autoContinueBili, playedBvids } = get();
+    if (queue.length === 0) return;
+
+    if (playMode === 'shuffle' && queue.length > 1) {
+      let nextIdx = currentIndex;
+      do {
+        nextIdx = Math.floor(Math.random() * queue.length);
+      } while (nextIdx === currentIndex);
+      await get().playTrackAt(nextIdx);
+      return;
+    }
+
+    const nextIdx = currentIndex + 1;
+    if (nextIdx < queue.length) {
+      await get().playTrackAt(nextIdx);
+      return;
+    }
+
+    // Reached the end of queue: follow Bilibili recommendation if enabled
+    if (autoContinueBili && currentIndex >= 0) {
+      const currentTrack = queue[currentIndex];
+      let candidates = get().relatedTracks;
+      if (candidates.length === 0 && currentTrack) {
+        try {
+          candidates = await biliApi.getRelatedTracks(currentTrack.bvid);
+          set({ relatedTracks: candidates });
+        } catch {
+          candidates = [];
+        }
+      }
+
+      const queuedBvids = new Set(queue.map((t) => t.bvid));
+      const playedSet = new Set(playedBvids);
+      const picked = candidates.find(
+        (c) => !queuedBvids.has(c.bvid) && !playedSet.has(c.bvid),
+      );
+
+      if (picked) {
+        await get().addTracks([picked], true);
+        return;
+      }
+    }
+
+    // Fallback: loop back to start of queue
+    await get().playTrackAt(0);
+  },
+
+  prevTrack: async () => {
+    const { queue, currentIndex } = get();
+    if (queue.length === 0) return;
+    const prevIdx = currentIndex <= 0 ? queue.length - 1 : currentIndex - 1;
+    await get().playTrackAt(prevIdx);
+  },
+
+  retryCurrentTrack: async () => {
+    const { currentIndex } = get();
+    if (currentIndex >= 0) {
+      await get().playTrackAt(currentIndex);
+    }
+  },
+
+  setError: (error) => set({ error }),
+  clearError: () => set({ error: null }),
+}));

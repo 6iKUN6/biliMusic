@@ -1,0 +1,852 @@
+import { useEffect, useRef, useState } from 'react';
+import {
+  ChevronDown,
+  Disc3,
+  ExternalLink,
+  Image as ImageIcon,
+  ListMusic,
+  Maximize2,
+  Pause,
+  Play,
+  Repeat,
+  Repeat1,
+  Scissors,
+  Shuffle,
+  SkipBack,
+  SkipForward,
+  Sparkles,
+  Volume2,
+  VolumeX,
+} from 'lucide-react';
+import { formatDuration } from '@bili-music/shared';
+import {
+  Badge,
+  Button,
+  CoverArt,
+  IconButton,
+  Slider,
+  Tooltip,
+  VinylDisc,
+} from '@bili-music/ui';
+import { biliApi } from '../lib/tauri';
+import { usePlayerStore } from '../store/playerStore';
+import { DanmakuOverlay } from './DanmakuOverlay';
+
+function categoryLabel(category: string): string {
+  switch (category) {
+    case 'intro':
+      return '片头';
+    case 'outro':
+      return '片尾';
+    case 'music_offtopic':
+      return '非音乐片段';
+    case 'sponsor':
+      return '恰饭广告';
+    default:
+      return '闲聊片段';
+  }
+}
+
+export function PlayerBar() {
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const skippedRef = useRef<Set<string>>(new Set());
+
+  const {
+    queue,
+    currentIndex,
+    isPlaying,
+    isLoadingStream,
+    streamUrl,
+    qualityLabel,
+    playMode,
+    volume,
+    queueSheetOpen,
+    autoSkipIntroOutro,
+    skipSegments,
+    currentTrim,
+    relatedTracks,
+    error,
+    setQueueSheetOpen,
+    setIsPlaying,
+    togglePlayMode,
+    setVolume,
+    setCurrentTrackTrim,
+    clearCurrentTrackTrim,
+    addTracks,
+    nextTrack,
+    prevTrack,
+    retryCurrentTrack,
+    setError,
+    clearError,
+  } = usePlayerStore();
+
+  const currentTrack = currentIndex >= 0 ? queue[currentIndex] : null;
+  const [currentTime, setCurrentTime] = useState(0);
+  const [duration, setDuration] = useState(0);
+  const [seekingTime, setSeekingTime] = useState<number | null>(null);
+  const [muted, setMuted] = useState(false);
+  const [expanded, setExpanded] = useState(false);
+  const [skipNotice, setSkipNotice] = useState<string | null>(null);
+  const [artStyle, setArtStyle] = useState<'vinyl' | 'cover'>(() => {
+    try {
+      return window.localStorage.getItem('bilimusic_art_style') === 'cover' ? 'cover' : 'vinyl';
+    } catch {
+      return 'vinyl';
+    }
+  });
+  const [danmakuEnabled, setDanmakuEnabled] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem('bilimusic_danmaku') !== 'false';
+    } catch {
+      return true;
+    }
+  });
+
+  const toggleDanmaku = () => {
+    setDanmakuEnabled((prev) => {
+      const next = !prev;
+      try {
+        window.localStorage.setItem('bilimusic_danmaku', next ? 'true' : 'false');
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  const toggleArtStyle = () => {
+    setArtStyle((prev) => {
+      const next = prev === 'vinyl' ? 'cover' : 'vinyl';
+      try {
+        window.localStorage.setItem('bilimusic_art_style', next);
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  };
+
+  // Sync audio source
+  useEffect(() => {
+    const audio = audioRef.current;
+    skippedRef.current.clear();
+    setSkipNotice(null);
+
+    if (!audio) return;
+    if (!streamUrl) {
+      audio.removeAttribute('src');
+      audio.load();
+      setCurrentTime(0);
+      setDuration(0);
+      return;
+    }
+
+    audio.src = streamUrl;
+    audio.load();
+    audio
+      .play()
+      .then(() => setIsPlaying(true))
+      .catch((err: unknown) => {
+        setIsPlaying(false);
+        const name = err instanceof Error ? err.name : '';
+        if (name === 'AbortError') return;
+        const msg = err instanceof Error ? err.message : String(err);
+        setError(`音频播放启动失败：${msg || '请重试或切换其他曲目'}`);
+      });
+  }, [streamUrl, setIsPlaying, setError]);
+
+  // Auto-hide skip toast after 2.6s
+  useEffect(() => {
+    if (!skipNotice) return;
+    const t = window.setTimeout(() => setSkipNotice(null), 2600);
+    return () => window.clearTimeout(t);
+  }, [skipNotice]);
+
+  // Sync volume
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.volume = muted ? 0 : volume;
+    }
+  }, [volume, muted]);
+
+  // Sync OS Media Session API
+  useEffect(() => {
+    if (!('mediaSession' in navigator) || !currentTrack) return;
+
+    navigator.mediaSession.metadata = new MediaMetadata({
+      title: currentTrack.title,
+      artist: currentTrack.author,
+      album: 'BiliMusic',
+      artwork: currentTrack.cover
+        ? [{ src: currentTrack.cover, sizes: '512x512', type: 'image/jpeg' }]
+        : [],
+    });
+
+    navigator.mediaSession.setActionHandler('play', () => {
+      void audioRef.current?.play();
+    });
+    navigator.mediaSession.setActionHandler('pause', () => {
+      audioRef.current?.pause();
+    });
+    navigator.mediaSession.setActionHandler('previoustrack', () => {
+      void prevTrack();
+    });
+    navigator.mediaSession.setActionHandler('nexttrack', () => {
+      void nextTrack();
+    });
+  }, [currentTrack, nextTrack, prevTrack]);
+
+  const handleTogglePlay = () => {
+    const audio = audioRef.current;
+    if (!audio || !streamUrl) return;
+    if (audio.paused) {
+      void audio.play();
+    } else {
+      audio.pause();
+    }
+  };
+
+  const handleEnded = () => {
+    const audio = audioRef.current;
+    if (playMode === 'single' && audio) {
+      skippedRef.current.clear();
+      audio.currentTime = 0;
+      void audio.play();
+      return;
+    }
+    void nextTrack();
+  };
+
+  const handleTimeUpdate = (time: number) => {
+    setCurrentTime(time);
+
+    if (!autoSkipIntroOutro || !audioRef.current) return;
+    const total = audioRef.current.duration || currentTrack?.duration || 0;
+
+    // 1. Prioritize user's custom local trim points for this track
+    if (currentTrim) {
+      if (
+        currentTrim.startSec !== null &&
+        currentTrim.startSec > 0.5 &&
+        time < currentTrim.startSec - 0.3 &&
+        !skippedRef.current.has('trim_start')
+      ) {
+        skippedRef.current.add('trim_start');
+        setSkipNotice(`已跳至自定义起点 ${formatDuration(currentTrim.startSec)}`);
+        audioRef.current.currentTime = currentTrim.startSec;
+        setCurrentTime(currentTrim.startSec);
+        return;
+      }
+
+      if (
+        currentTrim.endSec !== null &&
+        currentTrim.endSec > 1 &&
+        time >= currentTrim.endSec &&
+        !skippedRef.current.has('trim_end')
+      ) {
+        skippedRef.current.add('trim_end');
+        setSkipNotice(`已达自定义终点 ${formatDuration(currentTrim.endSec)}`);
+        handleEnded();
+        return;
+      }
+    }
+
+    // 2. Official Bilibili chapter viewpoints (intro / outro)
+    if (skipSegments.length === 0) return;
+    for (const seg of skipSegments) {
+      const key = `${seg.start.toFixed(1)}_${seg.end.toFixed(1)}`;
+      if (skippedRef.current.has(key)) continue;
+
+      if (time >= seg.start && time < seg.end - 0.5) {
+        skippedRef.current.add(key);
+        const label = categoryLabel(seg.category);
+        setSkipNotice(`已跳过官方分段${label}`);
+
+        if (total > 0 && seg.end >= total - 2.5) {
+          handleEnded();
+        } else {
+          audioRef.current.currentTime = seg.end;
+          setCurrentTime(seg.end);
+        }
+        break;
+      }
+    }
+  };
+
+  const handleAudioError = () => {
+    const mediaErr = audioRef.current?.error;
+    setIsPlaying(false);
+    if (!streamUrl) return;
+    const reason =
+      mediaErr?.code === 2
+        ? '音频流网络加载失败（CDN 节点异常或已过期）'
+        : mediaErr?.code === 3
+          ? '音频解码失败（可能为不兼容的编码格式）'
+          : mediaErr?.code === 4
+            ? '音频流不可用或该视频暂不支持游客播放'
+            : '音频加载出错';
+    setError(`${currentTrack ? `《${currentTrack.title}》` : ''}${reason}`);
+  };
+
+  const displayTime = seekingTime ?? currentTime;
+  const effectiveDuration = duration || currentTrack?.duration || 0;
+  const progressPercent =
+    effectiveDuration > 0 ? Math.min(100, (displayTime / effectiveDuration) * 100) : 0;
+
+  const queuedBvids = new Set(queue.map((t) => t.bvid));
+  const recommended = relatedTracks.filter((t) => !queuedBvids.has(t.bvid)).slice(0, 6);
+
+  return (
+    <>
+      <audio
+        ref={audioRef}
+        onPlay={() => setIsPlaying(true)}
+        onPause={() => setIsPlaying(false)}
+        onTimeUpdate={(e) => handleTimeUpdate(e.currentTarget.currentTime)}
+        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+        onError={handleAudioError}
+        onEnded={handleEnded}
+      />
+
+      {/* Floating Playback Error Toast (always visible above player bar) */}
+      {error && (
+        <div className="fixed bottom-24 left-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2">
+          <div className="flex items-center justify-between gap-3 rounded-2xl border border-[var(--bm-danger-border)] bg-[var(--bm-bg-elevated)] px-4 py-2.5 text-xs text-[var(--bm-danger)] shadow-[var(--bm-shadow-md)]">
+            <span className="min-w-0 flex-1 truncate">{error}</span>
+            <div className="flex items-center gap-2 shrink-0">
+              {currentTrack && (
+                <button
+                  type="button"
+                  onClick={() => void retryCurrentTrack()}
+                  className="font-semibold text-[var(--bm-brand)] hover:underline cursor-pointer"
+                >
+                  重试
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={clearError}
+                className="text-[var(--bm-text-muted)] hover:text-[var(--bm-text-primary)] cursor-pointer"
+              >
+                关闭
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Skip Toast Notification */}
+      {skipNotice && (
+        <div className="pointer-events-none fixed bottom-24 left-1/2 z-50 -translate-x-1/2">
+          <div className="flex items-center gap-1.5 rounded-full bg-[var(--bm-brand)] px-3.5 py-1.5 text-xs font-medium text-white shadow-[var(--bm-shadow-brand)]">
+            <Scissors className="h-3.5 w-3.5" />
+            <span>{skipNotice}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Fullscreen Immersive Now-Playing View (Desktop & Mobile) */}
+      {expanded && currentTrack && (
+        <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[var(--bm-bg-app)]">
+          {/* Soft ambient blurred cover backdrop */}
+          {currentTrack.cover && (
+            <div
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 scale-125 opacity-15 blur-3xl"
+              style={{
+                backgroundImage: `url(${currentTrack.cover})`,
+                backgroundSize: 'cover',
+                backgroundPosition: 'center',
+              }}
+            />
+          )}
+
+          {/* Ambient Sparse Danmaku Layer (top 3 lanes, clear of center vinyl) */}
+          <DanmakuOverlay
+            cid={currentTrack.cid}
+            currentTime={displayTime}
+            playing={isPlaying}
+            enabled={danmakuEnabled}
+          />
+
+          {/* Top Bar */}
+          <header
+            data-tauri-drag-region
+            className="bm-safe-top relative z-20 flex h-16 shrink-0 items-center justify-between px-5"
+          >
+            <IconButton size="md" onClick={() => setExpanded(false)} aria-label="收起播放页">
+              <ChevronDown className="h-5 w-5" />
+            </IconButton>
+            <div className="flex items-center gap-2">
+              {qualityLabel && <Badge>{qualityLabel}</Badge>}
+              {autoSkipIntroOutro && skipSegments.length > 0 && (
+                <Badge variant="neutral">已识别 {skipSegments.length} 段片头/片尾</Badge>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5">
+              <Tooltip content={danmakuEnabled ? '关闭氛围弹幕' : '开启氛围弹幕'}>
+                <IconButton
+                  size="md"
+                  active={danmakuEnabled}
+                  onClick={toggleDanmaku}
+                  aria-label="切换弹幕"
+                >
+                  <span className="text-xs font-bold leading-none">弹</span>
+                </IconButton>
+              </Tooltip>
+              <Tooltip content="去 B站看原视频">
+                <IconButton
+                  size="md"
+                  onClick={() =>
+                    void biliApi.openBiliVideo(currentTrack.bvid, currentTrack.page)
+                  }
+                  aria-label="去 B站看原视频"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                </IconButton>
+              </Tooltip>
+              <Tooltip content={artStyle === 'vinyl' ? '切换为方形封面' : '切换为黑胶唱片'}>
+                <IconButton
+                  size="md"
+                  onClick={toggleArtStyle}
+                  aria-label="切换唱片样式"
+                >
+                  {artStyle === 'vinyl' ? (
+                    <ImageIcon className="h-4 w-4" />
+                  ) : (
+                    <Disc3 className="h-4 w-4" />
+                  )}
+                </IconButton>
+              </Tooltip>
+              <IconButton
+                size="md"
+                active={queueSheetOpen}
+                onClick={() => setQueueSheetOpen(!queueSheetOpen)}
+                aria-label="播放队列"
+              >
+                <ListMusic className="h-5 w-5" />
+              </IconButton>
+            </div>
+          </header>
+
+          {/* Body */}
+          <div className="relative z-10 flex flex-1 min-h-0 flex-col md:flex-row items-center justify-center gap-8 md:gap-14 overflow-y-auto px-6 pb-10 pt-2">
+            {/* Left / Top: Rotating Vinyl CD or Modern Cover & Controls */}
+            <div className="flex w-full max-w-sm flex-col items-center">
+              {artStyle === 'vinyl' ? (
+                <VinylDisc
+                  src={currentTrack.cover}
+                  alt={currentTrack.title}
+                  playing={isPlaying}
+                  onClick={handleTogglePlay}
+                />
+              ) : (
+                <div
+                  onClick={handleTogglePlay}
+                  className="h-64 w-64 sm:h-72 sm:w-72 overflow-hidden rounded-3xl shadow-[var(--bm-shadow-md)] ring-1 ring-black/8 bg-[var(--bm-brand-soft)] cursor-pointer"
+                >
+                  {currentTrack.cover && (
+                    <img
+                      src={currentTrack.cover}
+                      alt={currentTrack.title}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
+                    />
+                  )}
+                </div>
+              )}
+
+              <div className="mt-6 w-full text-center">
+                <h2 className="line-clamp-2 text-lg font-bold text-[var(--bm-text-primary)]">
+                  {currentTrack.title}
+                </h2>
+                <p className="mt-1 text-xs text-[var(--bm-text-secondary)]">
+                  {currentTrack.author} · {currentTrack.bvid}
+                </p>
+              </div>
+
+              {/* Large Progress Bar */}
+              <div className="mt-6 w-full space-y-1">
+                <Slider
+                  value={displayTime}
+                  max={effectiveDuration}
+                  disabled={!streamUrl}
+                  onChange={(val) => setSeekingTime(val)}
+                  onCommit={(val) => {
+                    setSeekingTime(null);
+                    if (audioRef.current) {
+                      audioRef.current.currentTime = val;
+                      setCurrentTime(val);
+                    }
+                  }}
+                />
+                <div className="flex justify-between text-[11px] tabular-nums text-[var(--bm-text-muted)]">
+                  <span>{formatDuration(displayTime)}</span>
+                  <span>{formatDuration(effectiveDuration)}</span>
+                </div>
+              </div>
+
+              {/* Large Transport Controls */}
+              <div className="mt-5 flex items-center justify-center gap-5">
+                <IconButton size="md" onClick={togglePlayMode} active={playMode !== 'list'}>
+                  {playMode === 'single' ? (
+                    <Repeat1 className="h-5 w-5" />
+                  ) : playMode === 'shuffle' ? (
+                    <Shuffle className="h-5 w-5" />
+                  ) : (
+                    <Repeat className="h-5 w-5" />
+                  )}
+                </IconButton>
+
+                <IconButton
+                  size="lg"
+                  onClick={() => void prevTrack()}
+                  disabled={queue.length === 0}
+                >
+                  <SkipBack className="h-5 w-5 fill-current" />
+                </IconButton>
+
+                <IconButton
+                  variant="brand"
+                  size="lg"
+                  className="h-14 w-14"
+                  onClick={handleTogglePlay}
+                  disabled={isLoadingStream}
+                >
+                  {isLoadingStream ? (
+                    <span className="h-5 w-5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                  ) : isPlaying ? (
+                    <Pause className="h-6 w-6 fill-current" />
+                  ) : (
+                    <Play className="h-6 w-6 fill-current translate-x-[1.5px]" />
+                  )}
+                </IconButton>
+
+                <IconButton
+                  size="lg"
+                  onClick={() => void nextTrack()}
+                  disabled={queue.length === 0}
+                >
+                  <SkipForward className="h-5 w-5 fill-current" />
+                </IconButton>
+
+                <IconButton size="md" onClick={() => setMuted((m) => !m)}>
+                  {muted || volume === 0 ? (
+                    <VolumeX className="h-5 w-5" />
+                  ) : (
+                    <Volume2 className="h-5 w-5" />
+                  )}
+                </IconButton>
+              </div>
+
+              {/* Per-track Custom Trim Bar (SQLite Persisted) */}
+              <div className="mt-6 flex w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/75 px-3 py-2.5 backdrop-blur-sm">
+                <Scissors className="h-3.5 w-3.5 text-[var(--bm-brand)] shrink-0" />
+                <Button
+                  size="sm"
+                  variant="soft"
+                  onClick={() =>
+                    void setCurrentTrackTrim(
+                      Math.floor(displayTime),
+                      currentTrim?.endSec ?? null,
+                    )
+                  }
+                >
+                  设为起点
+                  {currentTrim?.startSec != null ? ` (${formatDuration(currentTrim.startSec)})` : ''}
+                </Button>
+                <Button
+                  size="sm"
+                  variant="soft"
+                  onClick={() =>
+                    void setCurrentTrackTrim(
+                      currentTrim?.startSec ?? null,
+                      Math.floor(displayTime),
+                    )
+                  }
+                >
+                  设为终点
+                  {currentTrim?.endSec != null ? ` (${formatDuration(currentTrim.endSec)})` : ''}
+                </Button>
+                {(currentTrim?.startSec != null || currentTrim?.endSec != null) && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    onClick={() => void clearCurrentTrackTrim()}
+                  >
+                    重置
+                  </Button>
+                )}
+              </div>
+            </div>
+
+            {/* Right / Bottom: Bilibili Related Recommendations */}
+            {recommended.length > 0 && (
+              <div className="w-full max-w-sm space-y-3 rounded-2xl border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/80 p-4 backdrop-blur-md">
+                <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--bm-text-secondary)]">
+                  <Sparkles className="h-3.5 w-3.5 text-[var(--bm-brand)]" />
+                  <span>B站相似推荐</span>
+                </div>
+                <div className="space-y-1">
+                  {recommended.map((item) => (
+                    <div
+                      key={item.id}
+                      onClick={() => void addTracks([item], true)}
+                      className="flex items-center justify-between gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-[var(--bm-bg-hover)] cursor-pointer"
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <CoverArt src={item.cover} alt={item.title} size="sm" />
+                        <div className="min-w-0">
+                          <p className="truncate text-xs font-medium text-[var(--bm-text-primary)]">
+                            {item.title}
+                          </p>
+                          <p className="truncate text-[11px] text-[var(--bm-text-muted)]">
+                            {item.author}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-[11px] tabular-nums text-[var(--bm-text-muted)]">
+                        {formatDuration(item.duration)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Mobile Floating Glass Mini Player (< md, shown only when a track is loaded) */}
+      {currentTrack && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] z-30 flex justify-center px-4 md:hidden">
+          <div className="pointer-events-auto relative flex h-14 w-full max-w-md items-center justify-between gap-2.5 overflow-hidden rounded-2xl border border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] px-2.5 shadow-[var(--bm-shadow-float)] backdrop-blur-2xl">
+            <div
+              onClick={() => setExpanded(true)}
+              className="flex min-w-0 flex-1 items-center gap-2.5 cursor-pointer"
+            >
+              <CoverArt
+                src={currentTrack.cover}
+                alt={currentTrack.title}
+                size="sm"
+                className="rounded-xl"
+              />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-[13px] font-semibold text-[var(--bm-text-primary)] leading-tight">
+                  {currentTrack.title}
+                </p>
+                <p className="mt-0.5 truncate text-[11px] text-[var(--bm-text-muted)] leading-tight">
+                  {currentTrack.author} · {formatDuration(displayTime)} /{' '}
+                  {formatDuration(effectiveDuration)}
+                </p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1 shrink-0">
+              <IconButton
+                variant="brand"
+                size="md"
+                className="h-8 w-8"
+                onClick={handleTogglePlay}
+                disabled={isLoadingStream}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+              >
+                {isLoadingStream ? (
+                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                ) : isPlaying ? (
+                  <Pause className="h-3.5 w-3.5 fill-current" />
+                ) : (
+                  <Play className="h-3.5 w-3.5 fill-current translate-x-[1px]" />
+                )}
+              </IconButton>
+
+              <IconButton
+                size="sm"
+                onClick={() => void nextTrack()}
+                disabled={queue.length === 0}
+              >
+                <SkipForward className="h-4 w-4 fill-current" strokeWidth={1.75} />
+              </IconButton>
+
+              <IconButton
+                size="sm"
+                active={queueSheetOpen}
+                onClick={() => setQueueSheetOpen(!queueSheetOpen)}
+                aria-label="Queue"
+              >
+                <ListMusic className="h-4 w-4" strokeWidth={1.85} />
+              </IconButton>
+            </div>
+
+            {/* Hairline bottom progress bar inside glass card */}
+            <div className="pointer-events-none absolute inset-x-3 bottom-0 h-[2px] overflow-hidden rounded-full bg-[var(--bm-border)]/70">
+              <div
+                className="h-full rounded-full bg-[var(--bm-brand)] transition-all duration-150"
+                style={{ width: `${progressPercent}%` }}
+              />
+            </div>
+          </div>
+        </div>
+      )}
+
+      <footer className="relative z-20 hidden md:block shrink-0 border-t border-[var(--bm-border)] bg-[var(--bm-bg-player)] backdrop-blur-xl">
+        {/* Desktop 3-Column Player (>= md) */}
+        <div className="hidden h-[78px] md:grid grid-cols-[1fr_minmax(320px,480px)_1fr] items-center gap-4 px-5">
+          {/* Left: Now Playing (click cover to open immersive view) */}
+          <div className="flex min-w-0 items-center gap-3">
+            <Tooltip content={currentTrack ? '展开沉浸播放页' : '等待播放'}>
+              <div
+                onClick={() => currentTrack && setExpanded(true)}
+                className={currentTrack ? 'group relative cursor-pointer' : ''}
+              >
+                <CoverArt src={currentTrack?.cover} alt={currentTrack?.title} size="md" />
+                {currentTrack && (
+                  <div className="absolute inset-0 flex items-center justify-center rounded-xl bg-black/35 opacity-0 transition-opacity group-hover:opacity-100">
+                    <Maximize2 className="h-4 w-4 text-white" />
+                  </div>
+                )}
+              </div>
+            </Tooltip>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5">
+                <p className="truncate text-[13px] font-semibold text-[var(--bm-text-primary)]">
+                  {currentTrack ? currentTrack.title : '等待播放'}
+                </p>
+                {qualityLabel && <Badge className="shrink-0">{qualityLabel}</Badge>}
+              </div>
+              <p className="mt-0.5 truncate text-xs text-[var(--bm-text-muted)]">
+                {currentTrack ? currentTrack.author : '搜索歌曲或粘贴 BV 号开始听歌'}
+              </p>
+            </div>
+            {currentTrack && (
+              <Tooltip content="去 B站看原视频">
+                <IconButton
+                  size="sm"
+                  onClick={() =>
+                    void biliApi.openBiliVideo(currentTrack.bvid, currentTrack.page)
+                  }
+                  aria-label="去 B站看原视频"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.9} />
+                </IconButton>
+              </Tooltip>
+            )}
+          </div>
+
+          {/* Center: Transport Controls + Progress Bar */}
+          <div className="flex flex-col items-center gap-1">
+            <div className="flex items-center gap-2.5">
+              <Tooltip
+                content={
+                  playMode === 'list'
+                    ? '列表循环'
+                    : playMode === 'single'
+                      ? '单曲循环'
+                      : '随机播放'
+                }
+              >
+                <IconButton size="sm" onClick={togglePlayMode} active={playMode !== 'list'}>
+                  {playMode === 'single' ? (
+                    <Repeat1 className="h-4 w-4" strokeWidth={2} />
+                  ) : playMode === 'shuffle' ? (
+                    <Shuffle className="h-4 w-4" strokeWidth={2} />
+                  ) : (
+                    <Repeat className="h-4 w-4" strokeWidth={1.85} />
+                  )}
+                </IconButton>
+              </Tooltip>
+
+              <IconButton
+                size="sm"
+                onClick={() => void prevTrack()}
+                disabled={queue.length === 0}
+              >
+                <SkipBack className="h-4 w-4 fill-current" strokeWidth={1.75} />
+              </IconButton>
+
+              <IconButton
+                variant="brand"
+                size="lg"
+                onClick={handleTogglePlay}
+                disabled={!currentTrack || isLoadingStream}
+                aria-label={isPlaying ? 'Pause' : 'Play'}
+              >
+                {isLoadingStream ? (
+                  <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+                ) : isPlaying ? (
+                  <Pause className="h-4 w-4 fill-current" />
+                ) : (
+                  <Play className="h-4 w-4 fill-current translate-x-[1px]" />
+                )}
+              </IconButton>
+
+              <IconButton
+                size="sm"
+                onClick={() => void nextTrack()}
+                disabled={queue.length === 0}
+              >
+                <SkipForward className="h-4 w-4 fill-current" strokeWidth={1.75} />
+              </IconButton>
+
+              <div className="w-7" aria-hidden="true" />
+            </div>
+
+            <div className="flex w-full items-center gap-2.5">
+              <span className="w-10 text-right text-[11px] font-medium tabular-nums text-[var(--bm-text-muted)]">
+                {formatDuration(displayTime)}
+              </span>
+              <Slider
+                value={displayTime}
+                max={effectiveDuration}
+                disabled={!streamUrl}
+                onChange={(val) => setSeekingTime(val)}
+                onCommit={(val) => {
+                  setSeekingTime(null);
+                  if (audioRef.current) {
+                    audioRef.current.currentTime = val;
+                    setCurrentTime(val);
+                  }
+                }}
+              />
+              <span className="w-10 text-[11px] font-medium tabular-nums text-[var(--bm-text-muted)]">
+                {formatDuration(effectiveDuration)}
+              </span>
+            </div>
+          </div>
+
+          {/* Right: Volume & Queue Drawer */}
+          <div className="flex items-center justify-end gap-2">
+            <IconButton size="sm" onClick={() => setMuted((m) => !m)} aria-label="Mute">
+              {muted || volume === 0 ? (
+                <VolumeX className="h-4 w-4" strokeWidth={1.85} />
+              ) : (
+                <Volume2 className="h-4 w-4" strokeWidth={1.85} />
+              )}
+            </IconButton>
+            <div className="w-24">
+              <Slider
+                value={muted ? 0 : volume}
+                max={1}
+                onChange={(v) => {
+                  setMuted(false);
+                  setVolume(v);
+                }}
+                onCommit={(v) => setVolume(v)}
+              />
+            </div>
+            <Tooltip content={`播放队列 (${queue.length})`}>
+              <IconButton
+                size="md"
+                active={queueSheetOpen}
+                onClick={() => setQueueSheetOpen(!queueSheetOpen)}
+                aria-label="Queue"
+              >
+                <ListMusic className="h-4 w-4" strokeWidth={1.85} />
+              </IconButton>
+            </Tooltip>
+          </div>
+        </div>
+      </footer>
+    </>
+  );
+}

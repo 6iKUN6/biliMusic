@@ -1,0 +1,62 @@
+import * as DialogPrimitive from '@radix-ui/react-dialog';
+import { X } from 'lucide-react';
+import type { ReactNode } from 'react';
+import { IconButton } from '../components/IconButton';
+import { cn } from '../utils/cn';
+
+export interface SheetProps {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  title: string;
+  description?: string;
+  headerAction?: ReactNode;
+  children: ReactNode;
+  className?: string;
+}
+
+export function Sheet({
+  open,
+  onOpenChange,
+  title,
+  description,
+  headerAction,
+  children,
+  className,
+}: SheetProps) {
+  return (
+    <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
+      <DialogPrimitive.Portal>
+        <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/25 backdrop-blur-[1px]" />
+        <DialogPrimitive.Content
+          aria-describedby={description ? undefined : undefined}
+          className={cn(
+            'fixed inset-y-0 right-0 z-50 flex w-96 max-w-[90vw] flex-col border-l border-[var(--bm-border)] bg-[var(--bm-bg-elevated)] shadow-[var(--bm-shadow-md)] outline-none',
+            className,
+          )}
+        >
+          <div className="flex items-center justify-between gap-2 border-b border-[var(--bm-border)] px-5 py-4">
+            <div className="min-w-0">
+              <DialogPrimitive.Title className="text-sm font-bold text-[var(--bm-text-primary)]">
+                {title}
+              </DialogPrimitive.Title>
+              {description && (
+                <DialogPrimitive.Description className="mt-0.5 text-xs text-[var(--bm-text-muted)]">
+                  {description}
+                </DialogPrimitive.Description>
+              )}
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              {headerAction}
+              <DialogPrimitive.Close asChild>
+                <IconButton size="sm" aria-label="Close">
+                  <X className="h-4 w-4" />
+                </IconButton>
+              </DialogPrimitive.Close>
+            </div>
+          </div>
+          <div className="flex-1 overflow-y-auto p-3">{children}</div>
+        </DialogPrimitive.Content>
+      </DialogPrimitive.Portal>
+    </DialogPrimitive.Root>
+  );
+}

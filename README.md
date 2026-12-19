@@ -1,0 +1,131 @@
+<p align="center">
+  <img src="./apps/desktop/src/assets/logo-pink-white.png" width="108" height="108" alt="BiliMusic Logo" style="border-radius: 24px;" />
+</p>
+
+<h1 align="center">BiliMusic</h1>
+
+<p align="center">
+  把哔哩哔哩音乐视频当作原生 MP3 播放的轻量跨端音乐播放器<br />
+  基于 <strong>Tauri v2 + React + Rust</strong> 构建 · 本地优先 · 零后端服务器
+</p>
+
+<p align="center">
+  <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-fb7299.svg" alt="MIT License" /></a>
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20iOS%20%7C%20Android-fb7299.svg" alt="Platforms" />
+  <img src="https://img.shields.io/badge/stack-Tauri%20v2%20%2B%20React%20%2B%20Rust-18191c.svg" alt="Tech Stack" />
+</p>
+
+> **声明**：本项目为**非官方第三方开源项目**，与哔哩哔哩（Bilibili）官方无任何隶属或合作关系，仅用于个人学习与技术交流。
+
+---
+
+## 📸 界面预览
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./docs/screenshots/desktop-home.png" alt="桌面端主界面" />
+      <br /><sub>桌面端 · 每日音乐推荐与浅色粉主题</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./docs/screenshots/desktop-vinyl.png" alt="黑胶唱片沉浸播放页" />
+      <br /><sub>黑胶 CD 沉浸页 · 动态唱针与稀疏氛围弹幕</sub>
+    </td>
+  </tr>
+</table>
+
+<p align="center">
+  <img src="./docs/screenshots/mobile-ios.png" width="280" alt="iOS 移动端预览" />
+  <br /><sub>移动端 · 悬浮半透明毛玻璃 3-Tab Dock</sub>
+</p>
+
+---
+
+## ✨ 核心特性
+
+- **省流直出 DASH 音频**：不下载视频、不转码，Rust 本地代理直拉 B站 DASH 音频轨道，支持 `Range` 秒拖进度条、官方 CDN 自动回退与客户端防风控限流。
+- **本地秒开（可控缓存）**：听过的曲目错峰后台落盘缓存，重听 0 网络秒开；可在设置页随时开关缓存或一键清理。
+- **游客 / 登录双模式**：免登录即用（每日推荐、搜索、BV/链接解析、本地歌单、收藏音乐 UP 主）；扫码登录后解锁账号对应高音质、同步 B站个人收藏夹与个性化推荐。
+- **默认纯只读，不污染原站**：歌单、单曲裁剪、UP 主收藏、搜索记录全部存储在本地 SQLite；同步 B站观看历史默认关闭，可在设置页按需开启。
+- **B站特色听歌体验**：
+  - 首页「每日音乐推荐」（支持换一批与一键播放全部）
+  - 队列末尾跟随 B站算法「自动续播」（优先音乐分区并自动去重）
+  - 旋转黑胶唱片沉浸播放页 + 动态唱针 + 稀疏半透明氛围弹幕（一键开关）
+  - 官方分段看点（`view_points`）+ 本地单曲起止点裁剪，自动跳过片头片尾
+  - 实时搜索联想提示 + 本地搜索记录
+  - 浅色 / 深色 / 跟随系统 B站粉主题（圆形扩散切换动效）
+  - macOS 菜单栏托盘常驻 + 关窗后台继续播歌 + 媒体键联动 + 一键跳转原站看视频
+- **桌面端 + 移动端一套代码**：自适应桌面三栏布局与移动端悬浮半透明毛玻璃 3-Tab 胶囊 Dock。
+
+---
+
+## 🏗 Monorepo 架构
+
+```text
+biliMusic/
+├── apps/
+│   └── desktop/            # Tauri v2 应用（macOS / Windows / iOS / Android）
+├── packages/
+│   ├── ui/                 # @bili-music/ui — 基于 Radix/shadcn 理念的粉色主题组件库
+│   └── shared/             # @bili-music/shared — 跨端共享 TS 模型与格式化工具
+├── crates/
+│   └── bili-core/          # 纯 Rust 核心库（WBI 签名、B站 API、本地代理、SQLite、弹幕）
+└── scripts/
+    └── mobile-setup.sh     # iOS / Android 交叉编译与权限一键初始化脚本
+```
+
+---
+
+## 🚀 本地开发
+
+### 环境要求
+- Node.js >= 20 & pnpm >= 9
+- Rust (`rustup stable`)
+- macOS 需安装 Xcode Command Line Tools（开发 iOS 需 Xcode；开发 Android 需 Android Studio + NDK）
+
+### 启动 macOS 桌面端
+
+```bash
+pnpm install
+pnpm tauri:dev
+```
+
+### 启动 iOS / Android 移动端
+
+```bash
+# 首次初始化交叉编译目标与移动端权限
+pnpm mobile:setup
+
+# 启动 iOS 模拟器
+pnpm tauri:ios:dev
+
+# 启动 Android 模拟器 / 真机
+pnpm tauri:android:dev
+```
+
+---
+
+## 📦 版本管理与发布
+
+本项目遵循 [Semantic Versioning](https://semver.org/) 规范，通过 GitHub Actions 自动构建发布安装包（默认创建为草稿 Release）：
+
+```bash
+git tag v0.1.0
+git push origin main --tags
+```
+
+---
+
+## ⚠️ 免责声明
+
+本项目（BiliMusic）仅用于个人学习、技术研究与日常听歌效率工具交流：
+- 本项目为非官方第三方纯本地客户端，**不提供任何音频托管、批量下载分发或商业服务**；
+- 严格遵循账号自身权限，**不包含任何破解会员或绕过商业广告的功能**；
+- 所有媒体元数据与音频流均实时来自哔哩哔哩公开接口，版权归原作者及哔哩哔哩平台所有；
+- 请合理克制使用，遵守相关平台的服务条款与法律法规。
+
+如果觉得这个项目对你有帮助，欢迎点一个 ⭐ **Star** 支持！
+
+## 📄 开源协议
+
+本项目基于 [MIT License](./LICENSE) 开源。
