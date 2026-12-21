@@ -265,12 +265,15 @@ jobs:
           gh release edit "$TARGET_TAG" --draft=false --latest
 
       - name: Update 6iKUN6/homebrew-tap Cask
-        if: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY != '' }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_TAG: ${{ github.ref_name }}
           DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: |
+          if [ -z "$DEPLOY_KEY" ]; then
+            echo "HOMEBREW_TAP_DEPLOY_KEY is not configured; skipping Homebrew Tap update"
+            exit 0
+          fi
           VERSION="${TARGET_TAG#v}"
           ARM_DMG="BiliMusic_${VERSION}_aarch64.dmg"
           X64_DMG="BiliMusic_${VERSION}_x64.dmg"
