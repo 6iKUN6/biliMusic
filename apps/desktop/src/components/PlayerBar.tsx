@@ -64,6 +64,8 @@ interface PlayerBarProps {
 export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const skippedRef = useRef<Set<string>>(new Set());
+  const autoRetriedTrackRef = useRef<string | null>(null);
+  const pendingResumeTimeRef = useRef<number | null>(null);
   const [miniPinned, setMiniPinned] = useState(true);
 
   const {
@@ -140,6 +142,12 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
       return next;
     });
   };
+
+  // Reset per-track auto-retry state when switching tracks
+  useEffect(() => {
+    autoRetriedTrackRef.current = null;
+    pendingResumeTimeRef.current = null;
+  }, [currentTrack?.id]);
 
   // Sync audio source
   useEffect(() => {
@@ -361,9 +369,32 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
       .appendDiagnosticLog(
         'ERROR',
         'audio-element',
-        `code=${mediaErr?.code ?? 0} msg=${mediaErr?.message ?? ''} url=${streamUrl}`
+        `code=${mediaErr?.code ?? 0} msg=${mediaErr?.message ?? ''} pos=${Math.floor(currentTime)}/${Math.floor(effectiveDuration)} url=${streamUrl}`
       )
       .catch(() => {});
+
+    // 1. If a network read error hits right near the end of the track, advance seamlessly
+    if (
+      mediaErr?.code === 2 &&
+      effectiveDuration > 10 &&
+      currentTime >= effectiveDuration - 5
+    ) {
+      handleEnded();
+      return;
+    }
+
+    // 2. For mid-track network hiccups (e.g. Wi-Fi/5G switch), auto-resume once from currentTime
+    if (
+      mediaErr?.code === 2 &&
+      currentTrack &&
+      autoRetriedTrackRef.current !== currentTrack.id
+    ) {
+      autoRetriedTrackRef.current = currentTrack.id;
+      pendingResumeTimeRef.current = currentTime > 2 ? currentTime : null;
+      void retryCurrentTrack();
+      return;
+    }
+
     setError(`${currentTrack ? `《${currentTrack.title}》` : ''}${reason}`);
   };
 
@@ -381,7 +412,16 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
       onPlay={() => setIsPlaying(true)}
       onPause={() => setIsPlaying(false)}
       onTimeUpdate={(e) => handleTimeUpdate(e.currentTarget.currentTime)}
-      onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+      onLoadedMetadata={(e) => {
+        const dur = e.currentTarget.duration;
+        setDuration(dur);
+        if (pendingResumeTimeRef.current !== null && Number.isFinite(dur) && dur > 0) {
+          const resumeAt = Math.min(pendingResumeTimeRef.current, Math.max(0, dur - 1));
+          pendingResumeTimeRef.current = null;
+          e.currentTarget.currentTime = resumeAt;
+          setCurrentTime(resumeAt);
+        }
+      }}
       onError={handleAudioError}
       onEnded={handleEnded}
     />
