@@ -25,6 +25,7 @@
 | 平台 | 获取方式 | 说明 |
 | :--- | :--- | :--- |
 | **macOS** (Apple Silicon / Intel) | [前往 Releases 下载 `.dmg`](https://github.com/6iKUN6/biliMusic/releases) | 拖入 Applications 即可；若首次打开提示「无法验证开发者 / 已损坏」，在终端执行下方解除隔离命令 |
+| **Windows** (x64) | [前往 Releases 下载 `.exe` / `.msi`](https://github.com/6iKUN6/biliMusic/releases) | 无边框自绘窗口控制按钮；首次运行若弹出 SmartScreen 提示，点「更多信息 → 仍要运行」 |
 | **Android** (ARM64) | [前往 Releases 下载 `.apk`](https://github.com/6iKUN6/biliMusic/releases) | 下载后直接安装（需允许安装未知来源应用） |
 | **iOS** (iPhone / iPad) | 源码编译 / 侧载自签 | 受苹果签名限制暂不提供免签包，可用 Mac + Xcode 执行 `pnpm mobile:setup && pnpm tauri:ios:open` 自签安装 |
 

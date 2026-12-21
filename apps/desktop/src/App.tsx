@@ -51,6 +51,7 @@ import { ThemeToggle } from './components/ThemeToggle';
 import { SettingsView } from './components/SettingsView';
 import { ArtistView } from './components/ArtistView';
 import { SearchBox } from './components/SearchBox';
+import { isMacDesktop, WindowControls } from './components/WindowControls';
 
 type NavView =
   | { type: 'search' }
@@ -249,8 +250,11 @@ export function App() {
       <div className="flex flex-1 min-h-0">
         {/* Desktop Sidebar (>= md) */}
         <aside className="hidden md:flex w-[236px] shrink-0 flex-col border-r border-[var(--bm-border)] bg-[var(--bm-bg-sidebar)]">
-          {/* macOS Traffic Lights Safe Area */}
-          <div data-tauri-drag-region className="h-11 shrink-0" />
+          {/* Top Drag Safe Area: h-11 for macOS traffic lights, compact h-4 on Windows/Linux */}
+          <div
+            data-tauri-drag-region
+            className={isMacDesktop() ? 'h-11 shrink-0' : 'h-4 shrink-0'}
+          />
 
           {/* Brand */}
           <div className="flex items-center gap-2.5 px-4 pb-5">
@@ -412,6 +416,7 @@ export function App() {
                 </Button>
               )}
               <ThemeToggle />
+              <WindowControls />
             </div>
           </header>
 

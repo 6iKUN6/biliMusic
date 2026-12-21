@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 jobs:
-  publish-macos:
+  publish-desktop:
     strategy:
       fail-fast: false
       matrix:
@@ -18,6 +18,8 @@ jobs:
             args: '--target aarch64-apple-darwin'
           - platform: macos-latest
             args: '--target x86_64-apple-darwin'
+          - platform: windows-latest
+            args: ''
 
     runs-on: ${{ matrix.platform }}
 
@@ -37,7 +39,7 @@ jobs:
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
+          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -45,7 +47,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build macOS DMG and create draft Release
+      - name: Build desktop bundle and create draft Release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -59,7 +61,7 @@ jobs:
           args: ${{ matrix.args }}
 
   publish-android:
-    needs: publish-macos
+    needs: publish-desktop
     runs-on: ubuntu-latest
 
     steps:

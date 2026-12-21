@@ -490,6 +490,11 @@ pub fn run() {
             #[cfg(desktop)]
             {
                 let _ = setup_desktop_tray(app);
+                // Use frameless custom window controls on Windows/Linux; keep native Overlay traffic lights on macOS
+                #[cfg(not(target_os = "macos"))]
+                if let Some(win) = app.get_webview_window("main") {
+                    let _ = win.set_decorations(false);
+                }
             }
 
             Ok(())

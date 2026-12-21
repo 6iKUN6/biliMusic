@@ -2,6 +2,7 @@
   "name": "bili-music-monorepo",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "pnpm@11.15.1",
   "description": "BiliMusic - Turn Bilibili videos into a native music player",
   "scripts": {
     "dev:desktop": "pnpm --filter @bili-music/desktop dev",
