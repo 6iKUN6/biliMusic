@@ -2,6 +2,20 @@
 
 All notable changes to **BiliMusic** will be documented in this file.
 
+## [0.1.4] - 2026-12-21
+
+### Added
+- **Desktop Mini Floating Player**: Seamless single-window morphing into a draggable `368×86` always-on-top mini player on macOS & Windows with spinning cover, playback controls, pin toggle, and clickable progress bar.
+- **Rich Desktop Tray Menu**: Live now-playing status, dynamic Play/Pause, Previous, Next, Mini Player toggle, Show Main Window, and Quit across macOS menu bar and Windows system tray.
+- **Android Native Media Notification & Background Service**: Added `BiliMusicMediaService` (`FOREGROUND_SERVICE_MEDIA_PLAYBACK` + `Notification.MediaStyle`) for lock-screen and notification shade playback controls.
+- **Developer Mode & Structured Diagnostics**: Moved diagnostic logs behind a Settings Developer Mode switch with a newest-first card viewer, per-entry copy, and auto-rotation (max 100 entries).
+- **Search Pagination**: Added "Load More" pagination for Bilibili search results on both desktop and mobile.
+
+### Fixed
+- **Long Audio Stream Cutoff**: Removed total 20s request timeout from the audio proxy streaming client (`stream_http`) and added mid-track auto-resume + near-end auto-continue in `PlayerBar`.
+- **Mobile Search Keyboard**: Automatically blur the search input and dismiss the soft keyboard upon submitting a search or picking a suggestion/history item.
+- **Local Library Empty State**: Added proper empty state fallback on both mobile and desktop when no local playlists are present.
+
 ## [0.1.3] - 2026-12-21
 
 ### Fixed
