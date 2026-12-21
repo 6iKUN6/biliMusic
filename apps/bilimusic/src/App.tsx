@@ -43,6 +43,7 @@ import {
   TrackListSkeleton,
 } from '@bili-music/ui';
 import { biliApi } from './lib/tauri';
+import { registerAndroidBackHandler } from './lib/nativeMedia';
 import { usePlayerStore } from './store/playerStore';
 import { PlayerBar } from './components/PlayerBar';
 import { LoginModal } from './components/LoginModal';
@@ -75,6 +76,8 @@ export function App() {
     user,
     playlists,
     favoriteArtists,
+    queueSheetOpen,
+    playerExpanded,
     bootstrap,
     logout,
     deletePlaylist,
@@ -84,6 +87,8 @@ export function App() {
     addTrackToPlaylist,
     addVideoToPlaylistByBvid,
     playVideoByBvid,
+    setQueueSheetOpen,
+    setPlayerExpanded,
     clearError,
   } = usePlayerStore();
 
@@ -161,6 +166,59 @@ export function App() {
   const [loadingMoreSearch, setLoadingMoreSearch] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
   const [localError, setLocalError] = useState<string | null>(null);
+
+  // Android system back button / edge-back gesture unwinds overlays & navigation cleanly
+  useEffect(() => {
+    return registerAndroidBackHandler(() => {
+      if (loginOpen) {
+        setLoginOpen(false);
+        return true;
+      }
+      if (createPlaylistOpen) {
+        setCreatePlaylistOpen(false);
+        return true;
+      }
+      if (updateModalOpen) {
+        setUpdateModalOpen(false);
+        return true;
+      }
+      if (queueSheetOpen) {
+        setQueueSheetOpen(false);
+        return true;
+      }
+      if (playerExpanded) {
+        setPlayerExpanded(false);
+        return true;
+      }
+      if (view.type === 'artist') {
+        setView({ type: 'artists' });
+        return true;
+      }
+      if (view.type === 'search' && searchResults.length > 0) {
+        setSearchResults([]);
+        setSearchKeyword('');
+        setSearchPage(1);
+        setHasMoreSearch(false);
+        setQueryInput('');
+        return true;
+      }
+      if (view.type !== 'search') {
+        setView({ type: 'search' });
+        return true;
+      }
+      return false;
+    });
+  }, [
+    loginOpen,
+    createPlaylistOpen,
+    updateModalOpen,
+    queueSheetOpen,
+    playerExpanded,
+    view.type,
+    searchResults.length,
+    setQueueSheetOpen,
+    setPlayerExpanded,
+  ]);
 
   // Daily Music Recommendations (Discover Home)
   const [dailyTracks, setDailyTracks] = useState<Track[]>([]);

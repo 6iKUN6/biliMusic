@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import {
   ChevronDown,
@@ -79,12 +79,14 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
     playMode,
     volume,
     queueSheetOpen,
+    playerExpanded: expanded,
     autoSkipIntroOutro,
     skipSegments,
     currentTrim,
     relatedTracks,
     error,
     setQueueSheetOpen,
+    setPlayerExpanded: setExpanded,
     setIsPlaying,
     togglePlayMode,
     setVolume,
@@ -103,8 +105,74 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
   const [duration, setDuration] = useState(0);
   const [seekingTime, setSeekingTime] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
-  const [expanded, setExpanded] = useState(false);
   const [skipNotice, setSkipNotice] = useState<string | null>(null);
+  const [swipeY, setSwipeY] = useState(0);
+  const [swipingDown, setSwipingDown] = useState(false);
+  const expandedBodyRef = useRef<HTMLDivElement>(null);
+  const swipeTouchRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: 'none' | 'y' | 'other';
+  } | null>(null);
+
+  const handlePlayerTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    const t = e.touches[0];
+    if (!t) return;
+    // Only allow pull-down dismiss when the scrollable body is at the very top
+    const scrollTop = expandedBodyRef.current?.scrollTop ?? 0;
+    if (scrollTop > 4) {
+      swipeTouchRef.current = null;
+      return;
+    }
+    swipeTouchRef.current = {
+      startX: t.clientX,
+      startY: t.clientY,
+      startTime: performance.now(),
+      axis: 'none',
+    };
+  };
+
+  const handlePlayerTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const st = swipeTouchRef.current;
+    const t = e.touches[0];
+    if (!st || !t) return;
+    const dx = t.clientX - st.startX;
+    const dy = t.clientY - st.startY;
+    if (st.axis === 'none') {
+      if (dy > 12 && dy > Math.abs(dx) * 1.25) {
+        st.axis = 'y';
+        setSwipingDown(true);
+      } else if (Math.abs(dx) > 12 || dy < -10) {
+        st.axis = 'other';
+        return;
+      } else {
+        return;
+      }
+    }
+    if (st.axis === 'y') {
+      setSwipeY(Math.max(0, dy));
+    }
+  };
+
+  const handlePlayerTouchEnd = () => {
+    const st = swipeTouchRef.current;
+    swipeTouchRef.current = null;
+    if (!st || st.axis !== 'y') {
+      setSwipingDown(false);
+      setSwipeY(0);
+      return;
+    }
+    const elapsed = Math.max(1, performance.now() - st.startTime);
+    const velocity = swipeY / elapsed;
+    setSwipingDown(false);
+    if (swipeY > 105 || velocity > 0.5) {
+      setSwipeY(0);
+      setExpanded(false);
+    } else {
+      setSwipeY(0);
+    }
+  };
   const [artStyle, setArtStyle] = useState<'vinyl' | 'cover'>(() => {
     try {
       return window.localStorage.getItem('bilimusic_art_style') === 'cover' ? 'cover' : 'vinyl';
@@ -617,7 +685,20 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
 
       {/* Fullscreen Immersive Now-Playing View (Desktop & Mobile) */}
       {expanded && currentTrack && (
-        <div className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[var(--bm-bg-app)]">
+        <div
+          onTouchStart={handlePlayerTouchStart}
+          onTouchMove={handlePlayerTouchMove}
+          onTouchEnd={handlePlayerTouchEnd}
+          onTouchCancel={handlePlayerTouchEnd}
+          style={{
+            transform: swipeY > 0 ? `translate3d(0, ${swipeY}px, 0)` : undefined,
+            borderRadius: swipeY > 0 ? `${Math.min(28, swipeY * 0.2)}px` : undefined,
+            transition: swipingDown
+              ? 'none'
+              : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 280ms ease',
+          }}
+          className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[var(--bm-bg-app)]"
+        >
           {/* Soft ambient blurred cover backdrop */}
           {currentTrack.cover && (
             <div
@@ -717,7 +798,10 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
           </header>
 
           {/* Body */}
-          <div className="relative z-10 flex flex-1 min-h-0 flex-col md:flex-row items-center justify-start md:justify-center gap-7 md:gap-14 overflow-y-auto px-5 sm:px-6 pt-4 pb-[calc(32px+env(safe-area-inset-bottom,0px))]">
+          <div
+            ref={expandedBodyRef}
+            className="relative z-10 flex flex-1 min-h-0 flex-col md:flex-row items-center justify-start md:justify-center gap-7 md:gap-14 overflow-y-auto px-5 sm:px-6 pt-4 pb-[calc(32px+env(safe-area-inset-bottom,0px))]"
+          >
             {/* Left / Top: Rotating Vinyl CD, Modern Cover, or Synced AI/CC Lyrics */}
             <div className="flex w-full max-w-sm flex-col items-center">
               {showLyrics ? (

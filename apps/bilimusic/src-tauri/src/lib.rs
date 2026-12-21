@@ -408,7 +408,11 @@ fn clear_search_history(state: State<'_, AppState>) -> Result<(), String> {
 
 #[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
-    if !url.starts_with("https://www.bilibili.com/") && !url.starts_with("https://github.com/") {
+    let allowed = url.starts_with("https://www.bilibili.com/")
+        || url.starts_with("https://passport.bilibili.com/")
+        || url.starts_with("bilibili://")
+        || url.starts_with("https://github.com/");
+    if !allowed {
         return Err("Only bilibili.com and github.com URLs are allowed".to_string());
     }
     #[cfg(target_os = "macos")]

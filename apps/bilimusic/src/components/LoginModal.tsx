@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
-import { RefreshCw, Smartphone } from 'lucide-react';
+import { ExternalLink, RefreshCw, Smartphone } from 'lucide-react';
 import { Button, Modal } from '@bili-music/ui';
+import { isMobileDevice, openBiliAppLogin } from '../lib/nativeMedia';
 import { biliApi } from '../lib/tauri';
 import { usePlayerStore } from '../store/playerStore';
 
@@ -13,13 +14,16 @@ interface LoginModalProps {
 export function LoginModal({ open, onClose }: LoginModalProps) {
   const setUser = usePlayerStore((s) => s.setUser);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
+  const [loginUrl, setLoginUrl] = useState<string>('');
   const [qrcodeKey, setQrcodeKey] = useState<string>('');
   const [statusText, setStatusText] = useState<string>('正在生成二维码...');
   const [expired, setExpired] = useState(false);
+  const isMobile = isMobileDevice();
 
   const loadQr = async () => {
     setExpired(false);
     setQrDataUrl('');
+    setLoginUrl('');
     setStatusText('正在生成二维码...');
     try {
       const data = await biliApi.generateLoginQr();
@@ -29,11 +33,20 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
         color: { dark: '#18191C', light: '#FFFFFF' },
       });
       setQrDataUrl(imgUrl);
+      setLoginUrl(data.url);
       setQrcodeKey(data.qrcodeKey);
-      setStatusText('请使用哔哩哔哩 App 扫码登录');
+      setStatusText(
+        isMobile ? '点击下方按钮跳转 B站 App 确认登录' : '请使用哔哩哔哩 App 扫码登录'
+      );
     } catch (err) {
       setStatusText(`获取二维码失败：${err}`);
     }
+  };
+
+  const handleJumpBiliApp = () => {
+    if (!loginUrl) return;
+    openBiliAppLogin(loginUrl);
+    setStatusText('已拉起 B站 App，确认登录后切回本应用即可');
   };
 
   useEffect(() => {
@@ -70,7 +83,19 @@ export function LoginModal({ open, onClose }: LoginModalProps) {
   return (
     <Modal open={open} onClose={onClose} title="登录哔哩哔哩账号">
       <div className="flex flex-col items-center py-2 text-center">
-        <div className="relative flex h-52 w-52 items-center justify-center rounded-2xl border border-[var(--bm-border)] bg-white p-2 shadow-sm">
+        {isMobile && loginUrl && !expired && (
+          <Button
+            variant="primary"
+            size="md"
+            icon={<ExternalLink className="h-4 w-4" />}
+            onClick={handleJumpBiliApp}
+            className="mb-4 w-full max-w-[260px] rounded-full"
+          >
+            一键跳转 B站 App 登录
+          </Button>
+        )}
+
+        <div className="relative flex h-44 w-44 sm:h-52 sm:w-52 items-center justify-center rounded-2xl border border-[var(--bm-border)] bg-white p-2 shadow-sm">
           {qrDataUrl ? (
             <img src={qrDataUrl} alt="Bilibili QR" className="h-full w-full rounded-xl" />
           ) : (

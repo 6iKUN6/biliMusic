@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import { ArrowLeft, Heart, Play, Star } from 'lucide-react';
 import {
   formatDuration,
@@ -44,6 +44,69 @@ export function ArtistView({ mid, initialName, onBack }: ArtistViewProps) {
   const [loadingProfile, setLoadingProfile] = useState(true);
   const [loadingVideos, setLoadingVideos] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [edgeSwipeX, setEdgeSwipeX] = useState(0);
+  const [edgeSwiping, setEdgeSwiping] = useState(false);
+  const edgeTouchRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: 'none' | 'x' | 'y';
+  } | null>(null);
+
+  const handleEdgeTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    const t = e.touches[0];
+    if (!t || t.clientX > 44) {
+      edgeTouchRef.current = null;
+      return;
+    }
+    edgeTouchRef.current = {
+      startX: t.clientX,
+      startY: t.clientY,
+      startTime: performance.now(),
+      axis: 'none',
+    };
+  };
+
+  const handleEdgeTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const st = edgeTouchRef.current;
+    const t = e.touches[0];
+    if (!st || !t) return;
+    const dx = t.clientX - st.startX;
+    const dy = t.clientY - st.startY;
+    if (st.axis === 'none') {
+      if (dx > 10 && dx > Math.abs(dy) * 1.25) {
+        st.axis = 'x';
+        setEdgeSwiping(true);
+      } else if (Math.abs(dy) > 10) {
+        st.axis = 'y';
+        return;
+      } else {
+        return;
+      }
+    }
+    if (st.axis === 'x') {
+      setEdgeSwipeX(Math.max(0, Math.min(180, dx)));
+    }
+  };
+
+  const handleEdgeTouchEnd = () => {
+    const st = edgeTouchRef.current;
+    edgeTouchRef.current = null;
+    if (!st || st.axis !== 'x') {
+      setEdgeSwiping(false);
+      setEdgeSwipeX(0);
+      return;
+    }
+    const elapsed = Math.max(1, performance.now() - st.startTime);
+    const velocity = edgeSwipeX / elapsed;
+    setEdgeSwiping(false);
+    if (edgeSwipeX > 76 || velocity > 0.45) {
+      setEdgeSwipeX(0);
+      onBack();
+    } else {
+      setEdgeSwipeX(0);
+    }
+  };
 
   const isFavorited = favoriteArtists.some((a) => a.mid === mid);
   const defaultPlaylistId = playlists[0]?.id ?? 'favorites';
@@ -88,7 +151,24 @@ export function ArtistView({ mid, initialName, onBack }: ArtistViewProps) {
   }, [mid, syncFavoriteArtistProfile]);
 
   return (
-    <div className="space-y-5">
+    <div
+      onTouchStart={handleEdgeTouchStart}
+      onTouchMove={handleEdgeTouchMove}
+      onTouchEnd={handleEdgeTouchEnd}
+      onTouchCancel={handleEdgeTouchEnd}
+      style={
+        edgeSwipeX > 0 || edgeSwiping
+          ? {
+              transform: `translate3d(${edgeSwipeX}px, 0, 0)`,
+              opacity: Math.max(0.65, 1 - edgeSwipeX / 360),
+              transition: edgeSwiping
+                ? 'none'
+                : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease',
+            }
+          : { transition: 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease' }
+      }
+      className="space-y-5"
+    >
       {/* Back Button */}
       <div className="flex items-center gap-2">
         <Button

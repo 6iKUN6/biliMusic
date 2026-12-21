@@ -1,6 +1,6 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useRef, useState, type ReactNode, type TouchEvent } from 'react';
 import { IconButton } from '../components/IconButton';
 import { cn } from '../utils/cn';
 
@@ -23,14 +23,89 @@ export function Sheet({
   children,
   className,
 }: SheetProps) {
+  const [dragX, setDragX] = useState(0);
+  const [dragging, setDragging] = useState(false);
+  const touchRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: 'none' | 'x' | 'y';
+  } | null>(null);
+
+  const handleTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    const t = e.touches[0];
+    if (!t) return;
+    touchRef.current = {
+      startX: t.clientX,
+      startY: t.clientY,
+      startTime: performance.now(),
+      axis: 'none',
+    };
+  };
+
+  const handleTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const st = touchRef.current;
+    const t = e.touches[0];
+    if (!st || !t) return;
+    const dx = t.clientX - st.startX;
+    const dy = t.clientY - st.startY;
+
+    if (st.axis === 'none') {
+      if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy) * 1.25 && dx > 0) {
+        st.axis = 'x';
+        setDragging(true);
+      } else if (Math.abs(dy) > 10) {
+        st.axis = 'y';
+        return;
+      } else {
+        return;
+      }
+    }
+
+    if (st.axis === 'x') {
+      setDragX(Math.max(0, dx));
+    }
+  };
+
+  const handleTouchEnd = () => {
+    const st = touchRef.current;
+    touchRef.current = null;
+    if (!st || st.axis !== 'x') {
+      setDragging(false);
+      setDragX(0);
+      return;
+    }
+    const elapsed = Math.max(1, performance.now() - st.startTime);
+    const velocity = dragX / elapsed; // px per ms
+    setDragging(false);
+    if (dragX > 85 || velocity > 0.45) {
+      setDragX(0);
+      onOpenChange(false);
+    } else {
+      setDragX(0);
+    }
+  };
+
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
         <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/25 backdrop-blur-[1px]" />
         <DialogPrimitive.Content
           aria-describedby={description ? undefined : undefined}
+          onTouchStart={handleTouchStart}
+          onTouchMove={handleTouchMove}
+          onTouchEnd={handleTouchEnd}
+          onTouchCancel={handleTouchEnd}
+          style={
+            dragX > 0 || dragging
+              ? {
+                  transform: `translate3d(${dragX}px, 0, 0)`,
+                  transition: dragging ? 'none' : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+                }
+              : { transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)' }
+          }
           className={cn(
-            'fixed inset-y-0 right-0 z-50 flex w-96 max-w-[90vw] flex-col border-l border-[var(--bm-border)] bg-[var(--bm-bg-elevated)] shadow-[var(--bm-shadow-md)] outline-none',
+            'fixed inset-y-0 right-0 z-50 flex w-96 max-w-[90vw] flex-col border-l border-[var(--bm-border)] bg-[var(--bm-bg-elevated)] shadow-[var(--bm-shadow-md)] outline-none pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]',
             className,
           )}
         >

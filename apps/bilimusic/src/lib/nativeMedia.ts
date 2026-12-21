@@ -10,6 +10,7 @@ interface AndroidMediaBridge {
     durationMs: number,
   ) => void;
   stop: () => void;
+  openBiliLogin?: (loginUrl: string) => boolean;
 }
 
 declare global {
@@ -17,7 +18,48 @@ declare global {
     BiliMusicAndroidMedia?: AndroidMediaBridge;
     __BILIMUSIC_NATIVE_MEDIA__?: (action: NativeMediaAction) => void;
     __BILIMUSIC_NATIVE_SEEK__?: (positionSec: number) => void;
+    __BILIMUSIC_ANDROID_BACK__?: () => boolean;
   }
+}
+
+export function isMobileDevice(): boolean {
+  if (typeof navigator === 'undefined') return false;
+  return /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
+}
+
+/**
+ * Launch Bilibili mobile App directly to the QR login authorization page.
+ * Uses native Android Intent (with browser fallback) on Android, or URL scheme on iOS.
+ */
+export function openBiliAppLogin(loginUrl: string): boolean {
+  const bridge = typeof window !== 'undefined' ? window.BiliMusicAndroidMedia : undefined;
+  if (bridge?.openBiliLogin) {
+    try {
+      return bridge.openBiliLogin(loginUrl);
+    } catch {
+      return false;
+    }
+  }
+  if (typeof window !== 'undefined') {
+    const deepLink = `bilibili://browser/?url=${encodeURIComponent(loginUrl)}`;
+    window.location.href = deepLink;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Register a handler for Android hardware/gesture Back press.
+ * Return `true` if handled in-app, `false` to move the app to background.
+ */
+export function registerAndroidBackHandler(handler: () => boolean): () => void {
+  if (typeof window === 'undefined') return () => {};
+  window.__BILIMUSIC_ANDROID_BACK__ = handler;
+  return () => {
+    if (window.__BILIMUSIC_ANDROID_BACK__ === handler) {
+      delete window.__BILIMUSIC_ANDROID_BACK__;
+    }
+  };
 }
 
 /**

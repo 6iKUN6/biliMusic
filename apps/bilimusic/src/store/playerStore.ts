@@ -25,6 +25,7 @@ interface PlayerStore {
   volume: number;
   error: string | null;
   queueSheetOpen: boolean;
+  playerExpanded: boolean;
 
   // Bilibili Recommendations, Official Chapters & Custom Track Trim
   relatedTracks: Track[];
@@ -56,6 +57,7 @@ interface PlayerStore {
   setCurrentTrackTrim: (startSec: number | null, endSec: number | null) => Promise<void>;
   clearCurrentTrackTrim: () => Promise<void>;
   setQueueSheetOpen: (open: boolean) => void;
+  setPlayerExpanded: (expanded: boolean) => void;
   refreshRelatedForCurrent: () => Promise<void>;
 
   // Playlist actions
@@ -98,6 +100,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   volume: 0.85,
   error: null,
   queueSheetOpen: false,
+  playerExpanded: false,
 
   relatedTracks: [],
   loadingRelated: false,
@@ -220,6 +223,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   },
 
   setQueueSheetOpen: (queueSheetOpen) => set({ queueSheetOpen }),
+  setPlayerExpanded: (playerExpanded) => set({ playerExpanded }),
 
   refreshRelatedForCurrent: async () => {
     const { queue, currentIndex } = get();

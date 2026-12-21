@@ -1,9 +1,11 @@
 package com.bilimusic.desktop
 
 import android.Manifest
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.webkit.JavascriptInterface
@@ -50,6 +52,24 @@ class MainActivity : TauriActivity() {
         webView.addJavascriptInterface(AndroidMediaBridge(this), "BiliMusicAndroidMedia")
     }
 
+    @Deprecated("Deprecated in Java")
+    override fun onBackPressed() {
+        val wv = webViewRef?.get()
+        if (wv == null) {
+            moveTaskToBack(true)
+            return
+        }
+        wv.evaluateJavascript(
+            "(function(){ return window.__BILIMUSIC_ANDROID_BACK__ ? Boolean(window.__BILIMUSIC_ANDROID_BACK__()) : false; })()"
+        ) { result ->
+            if (result != "true") {
+                runOnUiThread {
+                    moveTaskToBack(true)
+                }
+            }
+        }
+    }
+
     private class AndroidMediaBridge(private val context: Context) {
         @JavascriptInterface
         fun updatePlayback(
@@ -82,6 +102,31 @@ class MainActivity : TauriActivity() {
                 action = BiliMusicMediaService.ACTION_STOP
             }
             context.startService(intent)
+        }
+
+        @JavascriptInterface
+        fun openBiliLogin(loginUrl: String): Boolean {
+            if (!loginUrl.startsWith("https://passport.bilibili.com/")) {
+                return false
+            }
+            val deepLink = "bilibili://browser/?url=" + Uri.encode(loginUrl)
+            return try {
+                val appIntent = Intent(Intent.ACTION_VIEW, Uri.parse(deepLink)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(appIntent)
+                true
+            } catch (_: ActivityNotFoundException) {
+                try {
+                    val webIntent = Intent(Intent.ACTION_VIEW, Uri.parse(loginUrl)).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
+                    context.startActivity(webIntent)
+                    true
+                } catch (_: Throwable) {
+                    false
+                }
+            }
         }
     }
 }
