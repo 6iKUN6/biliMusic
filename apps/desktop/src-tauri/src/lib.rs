@@ -1,8 +1,8 @@
 use bili_core::{
-    clear_audio_cache, get_cache_stats, start_audio_proxy, ArtistRecord, AudioProxy,
-    AudioStreamInfo, BiliClient, CacheStats, DanmakuItem, FavFolder, FavMediaItem, LocalDb,
-    PlaylistRecord, QrCodeData, QrPollResult, SearchResultItem, SkipSegment, TrackRecord,
-    TrackTrim, UserProfile, VideoInfo,
+    clear_audio_cache, get_cache_stats, start_audio_proxy, AppVersionInfo, ArtistRecord,
+    AudioProxy, AudioStreamInfo, BiliClient, CacheStats, DanmakuItem, FavFolder, FavMediaItem,
+    LocalDb, PlaylistRecord, QrCodeData, QrPollResult, SearchResultItem, SkipSegment, TrackRecord,
+    TrackTrim, UpdateCheckResult, UserProfile, VideoInfo, WebUpdater,
 };
 use std::path::PathBuf;
 use tauri::{AppHandle, Manager, State};
@@ -11,6 +11,7 @@ struct AppState {
     bili: BiliClient,
     db: LocalDb,
     proxy: AudioProxy,
+    updater: WebUpdater,
     cookie_path: PathBuf,
     cache_dir: PathBuf,
 }
@@ -391,6 +392,105 @@ fn open_external_url(url: String) -> Result<(), String> {
     Ok(())
 }
 
+fn current_platform_name() -> &'static str {
+    #[cfg(target_os = "macos")]
+    {
+        "macos"
+    }
+    #[cfg(target_os = "windows")]
+    {
+        "windows"
+    }
+    #[cfg(target_os = "android")]
+    {
+        "android"
+    }
+    #[cfg(target_os = "ios")]
+    {
+        "ios"
+    }
+    #[cfg(not(any(
+        target_os = "macos",
+        target_os = "windows",
+        target_os = "android",
+        target_os = "ios"
+    )))]
+    {
+        "linux"
+    }
+}
+
+fn builtin_webview_url() -> &'static str {
+    #[cfg(any(target_os = "windows", target_os = "android"))]
+    {
+        "http://tauri.localhost/"
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "android")))]
+    {
+        "tauri://localhost/"
+    }
+}
+
+#[tauri::command]
+fn get_app_version_info(state: State<'_, AppState>) -> AppVersionInfo {
+    state.updater.get_version_info(current_platform_name())
+}
+
+#[tauri::command]
+async fn check_for_update(state: State<'_, AppState>) -> Result<UpdateCheckResult, String> {
+    state
+        .updater
+        .check_for_update()
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn install_web_update(
+    url: String,
+    sha256: String,
+    version: String,
+    min_native_version: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    let dir = state
+        .updater
+        .download_and_install_web_update(&url, &sha256, &version, &min_native_version)
+        .await
+        .map_err(|e| e.to_string())?;
+    state.proxy.set_web_root(Some(dir)).await;
+    Ok(())
+}
+
+#[tauri::command]
+fn apply_web_update(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    let ver = state
+        .updater
+        .resolve_active_web_root()
+        .map(|(v, _)| v)
+        .unwrap_or_else(|| state.updater.native_version().to_string());
+    let target = format!("{}?_hot={}", state.proxy.local_web_url(), ver);
+    let parsed = tauri::Url::parse(&target).map_err(|e| e.to_string())?;
+    if let Some(win) = app.get_webview_window("main") {
+        win.navigate(parsed).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+async fn rollback_web_update(app: AppHandle, state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .updater
+        .rollback_web_update()
+        .map_err(|e| e.to_string())?;
+    state.proxy.set_web_root(None).await;
+    let parsed = tauri::Url::parse(builtin_webview_url()).map_err(|e| e.to_string())?;
+    if let Some(win) = app.get_webview_window("main") {
+        win.navigate(parsed).map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 fn resolve_data_dir(app: &AppHandle) -> PathBuf {
     app.path()
         .app_data_dir()
@@ -479,10 +579,24 @@ pub fn run() {
             ))
             .expect("failed to start local audio proxy");
 
+            let updater = WebUpdater::new(&data_dir, env!("CARGO_PKG_VERSION"))
+                .expect("failed to init WebUpdater");
+
+            #[cfg(not(debug_assertions))]
+            if let Some((_ver, active_dir)) = updater.resolve_active_web_root() {
+                tauri::async_runtime::block_on(proxy.set_web_root(Some(active_dir)));
+                if let Ok(parsed) = tauri::Url::parse(&proxy.local_web_url()) {
+                    if let Some(win) = app.get_webview_window("main") {
+                        let _ = win.navigate(parsed);
+                    }
+                }
+            }
+
             app.manage(AppState {
                 bili,
                 db,
                 proxy,
+                updater,
                 cookie_path,
                 cache_dir,
             });
@@ -547,6 +661,11 @@ pub fn run() {
             remove_search_history,
             clear_search_history,
             open_external_url,
+            get_app_version_info,
+            check_for_update,
+            install_web_update,
+            apply_web_update,
+            rollback_web_update,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BiliMusic desktop");

@@ -1,19 +1,27 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   ChevronRight,
+  DownloadCloud,
   ExternalLink,
   HardDrive,
   History,
+  Loader2,
   LogIn,
   LogOut,
   Monitor,
   Palette,
+  RotateCcw,
   Scissors,
   Sparkles,
   Star,
   Zap,
 } from 'lucide-react';
-import { formatBytes, type CacheStats } from '@bili-music/shared';
+import {
+  formatBytes,
+  type AppVersionInfo,
+  type CacheStats,
+  type UpdateCheckResult,
+} from '@bili-music/shared';
 import { Avatar, Switch } from '@bili-music/ui';
 import { biliApi } from '../lib/tauri';
 import {
@@ -32,12 +40,20 @@ interface SettingsViewProps {
   logoVariant: BrandLogoVariant;
   onChangeLogoVariant: (v: BrandLogoVariant) => void;
   onOpenLogin: () => void;
+  versionInfo: AppVersionInfo | null;
+  availableUpdate: UpdateCheckResult | null;
+  onUpdateChecked: (result: UpdateCheckResult) => void;
+  onOpenUpdateModal: () => void;
 }
 
 export function SettingsView({
   logoVariant,
   onChangeLogoVariant,
   onOpenLogin,
+  versionInfo,
+  availableUpdate,
+  onUpdateChecked,
+  onOpenUpdateModal,
 }: SettingsViewProps) {
   const {
     user,
@@ -55,6 +71,9 @@ export function SettingsView({
   const [cacheStats, setCacheStats] = useState<CacheStats>({ fileCount: 0, totalBytes: 0 });
   const [clearingCache, setClearingCache] = useState(false);
   const [themeMode, setThemeMode] = useState<ThemeMode>(getStoredThemeMode);
+  const [checkingUpdate, setCheckingUpdate] = useState(false);
+  const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
+  const [rollingBack, setRollingBack] = useState(false);
 
   useEffect(() => {
     return subscribeThemeChange((mode) => {
@@ -254,7 +273,80 @@ export function SettingsView({
       </SettingsGroup>
 
       {/* Group 4: Open Source & Support */}
-      <SettingsGroup title="开源与支持">
+      <SettingsGroup title="开源与更新">
+        <SettingsItem
+          icon={<DownloadCloud className="h-4 w-4" strokeWidth={2} />}
+          title="检查更新"
+          subtitle={
+            updateStatusMsg
+              ? updateStatusMsg
+              : availableUpdate?.hasUpdate
+                ? `发现新版本 v${availableUpdate.latestVersion}（${
+                    availableUpdate.updateKind === 'web' ? '支持应用内热更新' : '完整安装包'
+                  }）`
+                : versionInfo?.isHotUpdated
+                  ? `当前 v${versionInfo.webVersion}（热更新 · 基座 v${versionInfo.nativeVersion}）`
+                  : `当前版本 v${versionInfo?.webVersion ?? '0.1.0'}`
+          }
+          onClick={async () => {
+            if (checkingUpdate) return;
+            if (availableUpdate?.hasUpdate) {
+              onOpenUpdateModal();
+              return;
+            }
+            setCheckingUpdate(true);
+            setUpdateStatusMsg(null);
+            try {
+              const res = await biliApi.checkForUpdate();
+              onUpdateChecked(res);
+              if (res.hasUpdate) {
+                onOpenUpdateModal();
+              } else {
+                setUpdateStatusMsg(`已是最新版本 (v${res.currentVersion})`);
+              }
+            } catch (err) {
+              setUpdateStatusMsg(
+                `检查失败：${err instanceof Error ? err.message : String(err)}`
+              );
+            } finally {
+              setCheckingUpdate(false);
+            }
+          }}
+          right={
+            checkingUpdate ? (
+              <Loader2 className="h-4 w-4 animate-spin text-[var(--bm-brand)]" />
+            ) : availableUpdate?.hasUpdate ? (
+              <span className="rounded-full bg-[var(--bm-brand)] px-2 py-0.5 text-[11px] font-semibold text-white">
+                有新版
+              </span>
+            ) : (
+              <ChevronRight className="h-4 w-4 text-[var(--bm-text-muted)]" />
+            )
+          }
+        />
+        {versionInfo?.isHotUpdated && (
+          <SettingsItem
+            icon={<RotateCcw className="h-4 w-4" strokeWidth={2} />}
+            title="恢复内置前端版本"
+            subtitle={`回退至安装包自带的 v${versionInfo.nativeVersion}`}
+            onClick={async () => {
+              if (rollingBack) return;
+              setRollingBack(true);
+              try {
+                await biliApi.rollbackWebUpdate();
+              } finally {
+                setRollingBack(false);
+              }
+            }}
+            right={
+              rollingBack ? (
+                <Loader2 className="h-4 w-4 animate-spin text-[var(--bm-text-muted)]" />
+              ) : (
+                <ChevronRight className="h-4 w-4 text-[var(--bm-text-muted)]" />
+              )
+            }
+          />
+        )}
         <SettingsItem
           icon={<Star className="h-4 w-4 fill-current" strokeWidth={1.8} />}
           title="开源项目地址 · GitHub"
@@ -265,7 +357,8 @@ export function SettingsView({
       </SettingsGroup>
 
       <p className="px-2 text-center text-[11px] text-[var(--bm-text-muted)]">
-        BiliMusic v0.1.0
+        BiliMusic v{versionInfo?.webVersion ?? '0.1.0'}
+        {versionInfo?.isHotUpdated ? ' · 热更新' : ''}
       </p>
     </div>
   );

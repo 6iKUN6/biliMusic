@@ -1,5 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 import type {
+  AppVersionInfo,
   Artist,
   AudioStreamInfo,
   CacheStats,
@@ -11,6 +12,7 @@ import type {
   SkipSegment,
   Track,
   TrackTrim,
+  UpdateCheckResult,
   UserProfile,
   VideoInfo,
 } from '@bili-music/shared';
@@ -97,4 +99,14 @@ export const biliApi = {
       window.open(url, '_blank', 'noopener,noreferrer');
     }
   },
+  getAppVersionInfo: () => invoke<AppVersionInfo>('get_app_version_info'),
+  checkForUpdate: () => invoke<UpdateCheckResult>('check_for_update'),
+  installWebUpdate: (params: {
+    url: string;
+    sha256: string;
+    version: string;
+    minNativeVersion: string;
+  }) => invoke<void>('install_web_update', params),
+  applyWebUpdate: () => invoke<void>('apply_web_update'),
+  rollbackWebUpdate: () => invoke<void>('rollback_web_update'),
 };

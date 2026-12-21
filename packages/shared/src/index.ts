@@ -125,6 +125,27 @@ export interface CacheStats {
   totalBytes: number;
 }
 
+export interface AppVersionInfo {
+  nativeVersion: string;
+  webVersion: string;
+  isHotUpdated: boolean;
+  platform: string;
+}
+
+export interface UpdateCheckResult {
+  hasUpdate: boolean;
+  updateKind: 'none' | 'web' | 'native';
+  currentVersion: string;
+  nativeVersion: string;
+  latestVersion: string;
+  minNativeVersion?: string | null;
+  notes: string;
+  releaseUrl: string;
+  webBundleUrl?: string | null;
+  webBundleSha256?: string | null;
+  webBundleSize?: number | null;
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];

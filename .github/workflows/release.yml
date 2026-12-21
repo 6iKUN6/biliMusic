@@ -6,10 +6,25 @@ on:
       - 'v*'
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'Release mode: web-only (fast frontend hot-update) or android-only'
+        type: choice
+        options:
+          - web-only
+          - android-only
+        default: 'web-only'
       tag:
-        description: 'Existing release tag to attach Android APK (e.g. v0.1.0)'
+        description: 'Release tag (e.g. v0.1.1)'
         required: true
-        default: 'v0.1.0'
+        default: 'v0.1.1'
+      min_native_version:
+        description: 'Minimum compatible native app version for web hot-update (e.g. 0.1.0)'
+        required: false
+        default: '0.1.0'
+      notes:
+        description: 'Release notes for hot-update modal'
+        required: false
+        default: '界面体验优化与问题修复'
 
 permissions:
   contents: write
@@ -69,7 +84,7 @@ jobs:
 
   publish-android:
     needs: publish-desktop
-    if: always() && (github.event_name == 'workflow_dispatch' || needs.publish-desktop.result == 'success')
+    if: always() && ((github.event_name == 'workflow_dispatch' && inputs.mode == 'android-only') || (github.event_name == 'push' && needs.publish-desktop.result == 'success'))
     runs-on: ubuntu-latest
 
     steps:
@@ -130,3 +145,73 @@ jobs:
           echo "Found APK: $APK_FILE"
           cp "$APK_FILE" "BiliMusic-${TARGET_TAG}-android-arm64.apk"
           gh release upload "$TARGET_TAG" "BiliMusic-${TARGET_TAG}-android-arm64.apk" --clobber
+
+  publish-web-bundle:
+    needs: publish-desktop
+    if: always() && ((github.event_name == 'workflow_dispatch' && inputs.mode == 'web-only') || (github.event_name == 'push' && needs.publish-desktop.result == 'success'))
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend bundle
+        run: pnpm --filter @bili-music/desktop build
+
+      - name: Package web-bundle.tar.gz and update.json
+        env:
+          TARGET_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          MIN_NATIVE: ${{ github.event_name == 'workflow_dispatch' && inputs.min_native_version || '' }}
+          RELEASE_NOTES: ${{ github.event_name == 'workflow_dispatch' && inputs.notes || '' }}
+          REPO: ${{ github.repository }}
+        run: |
+          export VERSION="${TARGET_TAG#v}"
+          if [ -z "$MIN_NATIVE" ]; then
+            export MIN_NATIVE=$(node -e "console.log(require('./apps/desktop/src-tauri/tauri.conf.json').version)")
+          else
+            export MIN_NATIVE
+          fi
+          tar --format=ustar -czf web-bundle.tar.gz -C apps/desktop/dist .
+          export SHA256=$(sha256sum web-bundle.tar.gz | awk '{print $1}')
+          export SIZE=$(stat -c%s web-bundle.tar.gz)
+          node -e '
+            const fs = require("fs");
+            const manifest = {
+              version: process.env.VERSION,
+              minNativeVersion: process.env.MIN_NATIVE,
+              publishedAt: new Date().toISOString(),
+              notes: process.env.RELEASE_NOTES || "See CHANGELOG.md for details.",
+              releaseUrl: `https://github.com/${process.env.REPO}/releases/tag/${process.env.TARGET_TAG}`,
+              webBundle: {
+                url: `https://github.com/${process.env.REPO}/releases/download/${process.env.TARGET_TAG}/web-bundle.tar.gz`,
+                sha256: process.env.SHA256,
+                size: Number(process.env.SIZE),
+              },
+            };
+            fs.writeFileSync("update.json", JSON.stringify(manifest, null, 2));
+          '
+          cat update.json
+        shell: bash
+
+      - name: Upload web-bundle.tar.gz and update.json to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          RELEASE_NOTES: ${{ github.event_name == 'workflow_dispatch' && inputs.notes || 'See [CHANGELOG.md](./CHANGELOG.md) for details.' }}
+        run: |
+          if ! gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            gh release create "$TARGET_TAG" --title "BiliMusic $TARGET_TAG" --notes "$RELEASE_NOTES"
+          fi
+          gh release upload "$TARGET_TAG" web-bundle.tar.gz update.json --clobber

@@ -2,7 +2,7 @@ use crate::client::{BiliClient, BILI_REFERER, DEFAULT_UA};
 use crate::models::{AudioStreamInfo, CacheStats};
 use axum::body::Body;
 use axum::extract::{Query, State};
-use axum::http::{header, HeaderMap, StatusCode};
+use axum::http::{header, HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
 use axum::Router;
@@ -29,6 +29,7 @@ struct ProxyState {
     cache_enabled: Arc<AtomicBool>,
     url_cache: Arc<RwLock<HashMap<(String, u64), CachedStream>>>,
     downloading: Arc<RwLock<HashSet<(String, u64)>>>,
+    web_root: Arc<RwLock<Option<PathBuf>>>,
 }
 
 /// Handle to the running local HTTP audio proxy with shared direct-URL cache and prefetch support.
@@ -56,6 +57,14 @@ impl AudioProxy {
             "http://127.0.0.1:{}/stream?bvid={}&cid={}",
             self.port, bvid, cid
         )
+    }
+
+    pub fn local_web_url(&self) -> String {
+        format!("http://127.0.0.1:{}/", self.port)
+    }
+
+    pub async fn set_web_root(&self, root: Option<PathBuf>) {
+        *self.state.web_root.write().await = root;
     }
 
     /// Prepare stream metadata for immediate playback:
@@ -117,11 +126,13 @@ pub async fn start_audio_proxy(
         cache_enabled: Arc::new(AtomicBool::new(cache_enabled)),
         url_cache: Arc::new(RwLock::new(HashMap::new())),
         downloading: Arc::new(RwLock::new(HashSet::new())),
+        web_root: Arc::new(RwLock::new(None)),
     };
 
     let app = Router::new()
         .route("/health", get(|| async { "ok" }))
         .route("/stream", get(handle_stream))
+        .fallback(get(handle_web_asset))
         .with_state(state.clone());
 
     let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -450,4 +461,76 @@ async fn fetch_upstream(
     }
 
     req.send().await
+}
+
+async fn handle_web_asset(State(state): State<ProxyState>, uri: Uri) -> Response {
+    let Some(root) = state.web_root.read().await.clone() else {
+        return (StatusCode::NOT_FOUND, "No active hot-updated web bundle").into_response();
+    };
+
+    let raw_path = uri.path().trim_start_matches('/');
+    let rel_path = if raw_path.is_empty() {
+        "index.html"
+    } else {
+        raw_path
+    };
+
+    let Ok(canonical_root) = std::fs::canonicalize(&root) else {
+        return (StatusCode::NOT_FOUND, "Web bundle root missing").into_response();
+    };
+
+    let candidate = canonical_root.join(rel_path);
+    let resolved = match std::fs::canonicalize(&candidate) {
+        Ok(p) if p.starts_with(&canonical_root) && p.is_file() => p,
+        _ => {
+            let index = canonical_root.join("index.html");
+            if index.is_file() {
+                index
+            } else {
+                return (StatusCode::NOT_FOUND, "Asset not found").into_response();
+            }
+        }
+    };
+
+    let Ok(bytes) = tokio::fs::read(&resolved).await else {
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Failed to read web asset").into_response();
+    };
+
+    let mime = guess_mime_type(&resolved);
+    let cache_control = if resolved.file_name().and_then(|n| n.to_str()) == Some("index.html") {
+        "no-cache, no-store, must-revalidate"
+    } else {
+        "public, max-age=31536000, immutable"
+    };
+
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, mime)
+        .header(header::CACHE_CONTROL, cache_control)
+        .body(Body::from(bytes))
+        .unwrap_or_else(|_| StatusCode::INTERNAL_SERVER_ERROR.into_response())
+}
+
+fn guess_mime_type(path: &Path) -> &'static str {
+    match path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(|s| s.to_ascii_lowercase())
+        .as_deref()
+    {
+        Some("html") | Some("htm") => "text/html; charset=utf-8",
+        Some("js") | Some("mjs") => "application/javascript; charset=utf-8",
+        Some("css") => "text/css; charset=utf-8",
+        Some("json") => "application/json; charset=utf-8",
+        Some("svg") => "image/svg+xml",
+        Some("png") => "image/png",
+        Some("jpg") | Some("jpeg") => "image/jpeg",
+        Some("webp") => "image/webp",
+        Some("ico") => "image/x-icon",
+        Some("woff2") => "font/woff2",
+        Some("woff") => "font/woff",
+        Some("ttf") => "font/ttf",
+        Some("wasm") => "application/wasm",
+        _ => "application/octet-stream",
+    }
 }

@@ -21,10 +21,12 @@ import {
   formatDuration,
   formatPlayCount,
   videoInfoToTracks,
+  type AppVersionInfo,
   type FavFolder,
   type FavMediaItem,
   type SearchResultItem,
   type Track,
+  type UpdateCheckResult,
   type VideoInfo,
 } from '@bili-music/shared';
 import {
@@ -51,6 +53,7 @@ import { ThemeToggle } from './components/ThemeToggle';
 import { SettingsView } from './components/SettingsView';
 import { ArtistView } from './components/ArtistView';
 import { SearchBox } from './components/SearchBox';
+import { UpdateModal } from './components/UpdateModal';
 import { isMacDesktop, WindowControls } from './components/WindowControls';
 
 type NavView =
@@ -87,6 +90,29 @@ export function App() {
   const [loginOpen, setLoginOpen] = useState(false);
   const [createPlaylistOpen, setCreatePlaylistOpen] = useState(false);
   const [logoVariant, setLogoVariant] = useState<BrandLogoVariant>('pink-white');
+  const [versionInfo, setVersionInfo] = useState<AppVersionInfo | null>(null);
+  const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
+  const [updateModalOpen, setUpdateModalOpen] = useState(false);
+
+  useEffect(() => {
+    void biliApi
+      .getAppVersionInfo()
+      .then((info) => setVersionInfo(info))
+      .catch(() => {});
+
+    const timer = window.setTimeout(() => {
+      void biliApi
+        .checkForUpdate()
+        .then((res) => {
+          setAvailableUpdate(res);
+          if (res.hasUpdate) {
+            setUpdateModalOpen(true);
+          }
+        })
+        .catch(() => {});
+    }, 3000);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   // Unified top search / BV input
   const [queryInput, setQueryInput] = useState('');
@@ -1202,6 +1228,10 @@ export function App() {
                 logoVariant={logoVariant}
                 onChangeLogoVariant={setLogoVariant}
                 onOpenLogin={() => setLoginOpen(true)}
+                versionInfo={versionInfo}
+                availableUpdate={availableUpdate}
+                onUpdateChecked={(res) => setAvailableUpdate(res)}
+                onOpenUpdateModal={() => setUpdateModalOpen(true)}
               />
             )}
             </div>
@@ -1270,6 +1300,12 @@ export function App() {
         open={createPlaylistOpen}
         onClose={() => setCreatePlaylistOpen(false)}
         onCreated={(playlistId) => setView({ type: 'playlist', playlistId })}
+      />
+      <UpdateModal
+        open={updateModalOpen}
+        onClose={() => setUpdateModalOpen(false)}
+        update={availableUpdate}
+        platform={versionInfo?.platform ?? (isMacDesktop() ? 'macos' : 'unknown')}
       />
     </div>
   );
