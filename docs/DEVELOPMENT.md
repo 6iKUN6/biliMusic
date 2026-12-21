@@ -99,7 +99,7 @@ pnpm --filter @bili-music/desktop build
    - `tag`：填写新版本号（如 `v0.1.2`）
    - `min_native_version`：填写最低兼容基座版本（如 `0.1.1`）
    - `notes`：填写更新日志（会直接展示在应用内更新弹窗中）
-3. CI 仅构建前端并上传 `web-bundle.tar.gz` 与 `update.json`，全平台旧版用户打开应用即可在 3 秒内收到热更新弹窗，点击「立即热更新」无需重装即可生效。
+3. CI 仅构建前端并自动推送 `web-bundle.tar.gz` 与 `update.json` 到独立的 `web-updates` 产物分支（**不会污染 GitHub Releases 页面**），全平台旧版用户打开应用即可在 3 秒内收到热更新弹窗，点击「立即热更新」无需重装即可生效。
 
 ---
 

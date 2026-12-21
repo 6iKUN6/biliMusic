@@ -9,7 +9,10 @@ use std::time::Duration;
 
 const GITHUB_LATEST_RELEASE_API: &str =
     "https://api.github.com/repos/6iKUN6/biliMusic/releases/latest";
+const WEB_UPDATES_MANIFEST_URL: &str =
+    "https://raw.githubusercontent.com/6iKUN6/biliMusic/web-updates/update.json";
 const ALLOWED_BUNDLE_PREFIXES: &[&str] = &[
+    "https://raw.githubusercontent.com/6iKUN6/biliMusic/web-updates/",
     "https://github.com/6iKUN6/biliMusic/releases/download/",
     "https://objects.githubusercontent.com/",
 ];
@@ -153,29 +156,82 @@ impl WebUpdater {
         }
     }
 
+    async fn fetch_web_updates_manifest(&self) -> Option<UpdateManifest> {
+        let resp = self.http.get(WEB_UPDATES_MANIFEST_URL).send().await.ok()?;
+        if !resp.status().is_success() {
+            return None;
+        }
+        resp.json::<UpdateManifest>().await.ok()
+    }
+
     pub async fn check_for_update(&self) -> Result<UpdateCheckResult> {
         let current_version = self
             .resolve_active_web_root()
             .map(|(v, _)| v)
             .unwrap_or_else(|| self.native_version.clone());
 
-        let resp = self
-            .http
-            .get(GITHUB_LATEST_RELEASE_API)
-            .header("Accept", "application/vnd.github+json")
-            .send()
-            .await?;
+        // Check both official GitHub Releases (full installers) and the dedicated `web-updates` branch (hotfixes) in parallel
+        let (release_res, web_manifest_opt) = tokio::join!(
+            self.http
+                .get(GITHUB_LATEST_RELEASE_API)
+                .header("Accept", "application/vnd.github+json")
+                .send(),
+            self.fetch_web_updates_manifest()
+        );
 
-        if !resp.status().is_success() {
-            return Err(BiliError::Api {
-                code: resp.status().as_u16() as i64,
-                message: format!("GitHub Release API returned HTTP {}", resp.status()),
-            });
+        let mut best_web_candidate: Option<UpdateCheckResult> = None;
+        if let Some(manifest) = web_manifest_opt {
+            let latest = normalize_version(&manifest.version);
+            let min_native = normalize_version(&manifest.min_native_version);
+            let is_newer = compare_versions(&latest, &current_version) == Ordering::Greater;
+            let native_ok = compare_versions(&self.native_version, &min_native) != Ordering::Less;
+            if is_newer && native_ok {
+                if let Some(bundle) = manifest.web_bundle {
+                    best_web_candidate = Some(UpdateCheckResult {
+                        has_update: true,
+                        update_kind: "web".to_string(),
+                        current_version: current_version.clone(),
+                        native_version: self.native_version.clone(),
+                        latest_version: latest,
+                        min_native_version: Some(min_native),
+                        notes: manifest
+                            .notes
+                            .filter(|s| !s.trim().is_empty())
+                            .unwrap_or_else(|| "前端体验优化与问题修复".to_string()),
+                        release_url: manifest
+                            .release_url
+                            .unwrap_or_else(|| "https://github.com/6iKUN6/biliMusic/releases".to_string()),
+                        web_bundle_url: Some(bundle.url),
+                        web_bundle_sha256: Some(bundle.sha256),
+                        web_bundle_size: bundle.size,
+                    });
+                }
+            }
         }
+
+        let resp = match release_res {
+            Ok(r) if r.status().is_success() => r,
+            _ => {
+                if let Some(web_upd) = best_web_candidate {
+                    return Ok(web_upd);
+                }
+                return Err(BiliError::Api {
+                    code: 502,
+                    message: "无法连接 GitHub 检查更新，请稍后重试".to_string(),
+                });
+            }
+        };
 
         let release: GithubRelease = resp.json().await?;
         let fallback_latest = normalize_version(&release.tag_name);
         let fallback_notes = release.body.unwrap_or_default().trim().to_string();
+
+        // If `web-updates` branch has a compatible hotfix that is >= latest full release, prefer it
+        if let Some(ref web_upd) = best_web_candidate {
+            if compare_versions(&web_upd.latest_version, &fallback_latest) != Ordering::Less {
+                return Ok(web_upd.clone());
+            }
+        }
 
         if let Some(manifest_asset) = release.assets.iter().find(|a| a.name == "update.json") {
             if let Ok(manifest_resp) = self
