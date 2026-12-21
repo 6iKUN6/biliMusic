@@ -519,7 +519,7 @@ export function App() {
           </header>
 
           {/* Mobile Clean Header (< md) */}
-          <header className="bm-safe-top flex md:hidden shrink-0 items-center justify-between px-5 pb-2 pt-3 bg-[var(--bm-bg-header)] backdrop-blur-xl">
+          <header className="flex md:hidden shrink-0 items-center justify-between px-5 pb-2 pt-[max(12px,calc(env(safe-area-inset-top,0px)+8px))] bg-[var(--bm-bg-header)] backdrop-blur-xl">
             <div className="flex items-center gap-2.5">
               <BrandLogo variant={logoVariant} size="sm" />
               {view.type !== 'search' && view.type !== 'import' && (

@@ -621,18 +621,25 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
           {/* Top Bar */}
           <header
             data-tauri-drag-region
-            className="bm-safe-top relative z-20 flex h-16 shrink-0 items-center justify-between px-5"
+            className="relative z-20 flex shrink-0 items-center justify-between gap-2 px-4 sm:px-5 pb-2.5 pt-[max(12px,calc(env(safe-area-inset-top,0px)+8px))]"
           >
-            <IconButton size="md" onClick={() => setExpanded(false)} aria-label="收起播放页">
+            <IconButton
+              size="md"
+              className="shrink-0"
+              onClick={() => setExpanded(false)}
+              aria-label="收起播放页"
+            >
               <ChevronDown className="h-5 w-5" />
             </IconButton>
-            <div className="flex items-center gap-2">
-              {qualityLabel && <Badge>{qualityLabel}</Badge>}
+            <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5 overflow-hidden">
+              {qualityLabel && <Badge className="truncate">{qualityLabel}</Badge>}
               {autoSkipIntroOutro && skipSegments.length > 0 && (
-                <Badge variant="neutral">已识别 {skipSegments.length} 段片头/片尾</Badge>
+                <Badge variant="neutral" className="hidden sm:inline-flex shrink-0">
+                  已识别 {skipSegments.length} 段片头/片尾
+                </Badge>
               )}
             </div>
-            <div className="flex items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1">
               <Tooltip content={danmakuEnabled ? '关闭氛围弹幕' : '开启氛围弹幕'}>
                 <IconButton
                   size="md"
@@ -679,7 +686,7 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
           </header>
 
           {/* Body */}
-          <div className="relative z-10 flex flex-1 min-h-0 flex-col md:flex-row items-center justify-center gap-8 md:gap-14 overflow-y-auto px-6 pb-10 pt-2">
+          <div className="relative z-10 flex flex-1 min-h-0 flex-col md:flex-row items-center justify-start md:justify-center gap-7 md:gap-14 overflow-y-auto px-5 sm:px-6 pt-4 pb-[calc(32px+env(safe-area-inset-bottom,0px))]">
             {/* Left / Top: Rotating Vinyl CD or Modern Cover & Controls */}
             <div className="flex w-full max-w-sm flex-col items-center">
               {artStyle === 'vinyl' ? (
