@@ -249,13 +249,15 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
         run: |
-          gh release edit "$TARGET_TAG" --draft=false --latest
+          gh release edit "$TARGET_TAG" --repo "$REPO" --draft=false --latest
 
       - name: Update 6iKUN6/homebrew-tap Cask
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_TAG: ${{ github.ref_name }}
+          REPO: ${{ github.repository }}
           DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
         run: |
           if [ -z "$DEPLOY_KEY" ]; then
@@ -267,7 +269,7 @@ jobs:
           ARM_DMG="BiliMusic_${VERSION}_aarch64.dmg"
           X64_DMG="BiliMusic_${VERSION}_x64.dmg"
 
-          gh release download "$TARGET_TAG" -p "$ARM_DMG" -p "$X64_DMG" -D /tmp/dmg
+          gh release download "$TARGET_TAG" --repo "$REPO" -p "$ARM_DMG" -p "$X64_DMG" -D /tmp/dmg
           ARM_SHA=$(sha256sum "/tmp/dmg/$ARM_DMG" | awk '{print $1}')
           X64_SHA=$(sha256sum "/tmp/dmg/$X64_DMG" | awk '{print $1}')
 
