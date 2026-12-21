@@ -28,6 +28,7 @@ import {
   Button,
   CoverArt,
   IconButton,
+  Modal,
   Slider,
   Tooltip,
   VinylDisc,
@@ -935,12 +936,12 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
                 </IconButton>
               </div>
 
-              {/* Compact Scissors Toggle + Expandable Per-track Custom Trim Bar */}
-              <div className="mt-4 flex w-full flex-col items-center gap-2.5">
+              {/* Compact Scissors Toggle (opens trim modal) */}
+              <div className="mt-4 flex w-full justify-center">
                 <Tooltip content="单曲片头/片尾裁剪（起点 / 终点）">
                   <button
                     type="button"
-                    onClick={() => setTrimPanelOpen((prev) => !prev)}
+                    onClick={() => setTrimPanelOpen(true)}
                     aria-label="单曲裁剪"
                     className={`relative inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors cursor-pointer ${
                       trimPanelOpen ||
@@ -956,9 +957,37 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
                     )}
                   </button>
                 </Tooltip>
+              </div>
 
-                {trimPanelOpen && (
-                  <div className="flex w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/85 px-3 py-2.5 backdrop-blur-sm">
+              <Modal
+                open={trimPanelOpen}
+                onClose={() => setTrimPanelOpen(false)}
+                title="单曲片头 / 片尾裁剪"
+                className="max-w-xs"
+              >
+                <div className="space-y-4">
+                  <div className="rounded-xl border border-[var(--bm-border)] bg-[var(--bm-bg-surface)] px-3.5 py-2.5 text-xs text-[var(--bm-text-secondary)] space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--bm-text-muted)]">当前播放位置</span>
+                      <span className="font-semibold tabular-nums text-[var(--bm-text-primary)]">
+                        {formatDuration(displayTime)} / {formatDuration(effectiveDuration)}
+                      </span>
+                    </div>
+                    <div className="flex items-center justify-between">
+                      <span className="text-[var(--bm-text-muted)]">已设起点 / 终点</span>
+                      <span className="tabular-nums text-[var(--bm-brand)] font-medium">
+                        {currentTrim?.startSec != null
+                          ? formatDuration(currentTrim.startSec)
+                          : '默认'}{' '}
+                        →{' '}
+                        {currentTrim?.endSec != null
+                          ? formatDuration(currentTrim.endSec)
+                          : '结尾'}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 gap-2">
                     <Button
                       size="sm"
                       variant="soft"
@@ -970,9 +999,6 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
                       }
                     >
                       设为起点
-                      {currentTrim?.startSec != null
-                        ? ` (${formatDuration(currentTrim.startSec)})`
-                        : ''}
                     </Button>
                     <Button
                       size="sm"
@@ -985,22 +1011,29 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
                       }
                     >
                       设为终点
-                      {currentTrim?.endSec != null
-                        ? ` (${formatDuration(currentTrim.endSec)})`
-                        : ''}
                     </Button>
-                    {(currentTrim?.startSec != null || currentTrim?.endSec != null) && (
+                  </div>
+
+                  <div className="flex items-center justify-between pt-1">
+                    {currentTrim?.startSec != null || currentTrim?.endSec != null ? (
                       <Button
                         size="sm"
                         variant="ghost"
                         onClick={() => void clearCurrentTrackTrim()}
                       >
-                        重置
+                        重置裁剪
                       </Button>
+                    ) : (
+                      <span className="text-[11px] text-[var(--bm-text-muted)]">
+                        自动跳过片头/片尾时生效
+                      </span>
                     )}
+                    <Button size="sm" variant="primary" onClick={() => setTrimPanelOpen(false)}>
+                      完成
+                    </Button>
                   </div>
-                )}
-              </div>
+                </div>
+              </Modal>
             </div>
 
             {/* Right / Bottom: Bilibili Related Recommendations */}
