@@ -1,5 +1,63 @@
+const APP_COMMANDS: &[&str] = &[
+    "get_proxy_port",
+    "parse_video",
+    "search_videos",
+    "get_fav_folders",
+    "get_fav_medias",
+    "report_play_history",
+    "get_related_tracks",
+    "get_daily_recommendations",
+    "get_artist_info",
+    "get_artist_videos",
+    "get_skip_segments",
+    "get_danmaku",
+    "get_search_suggestions",
+    "get_audio_meta",
+    "prefetch_audio",
+    "get_audio_cache_stats",
+    "clear_local_audio_cache",
+    "generate_login_qr",
+    "poll_login_qr",
+    "get_auth_user",
+    "logout_account",
+    "list_playlists",
+    "create_playlist",
+    "delete_playlist",
+    "add_track_to_playlist",
+    "remove_track_from_playlist",
+    "get_setting",
+    "set_setting",
+    "get_track_trim",
+    "set_track_trim",
+    "clear_track_trim",
+    "list_favorite_artists",
+    "save_favorite_artist",
+    "remove_favorite_artist",
+    "list_search_history",
+    "add_search_history",
+    "remove_search_history",
+    "clear_search_history",
+    "open_external_url",
+    "get_app_version_info",
+    "check_for_update",
+    "install_web_update",
+    "apply_web_update",
+    "rollback_web_update",
+    "append_diagnostic_log",
+    "get_diagnostic_report",
+    "list_diagnostic_logs",
+    "clear_diagnostic_logs",
+    "set_mini_mode",
+    "set_mini_always_on_top",
+    "sync_tray_playback_state",
+];
+
 fn main() {
     println!("cargo:rerun-if-changed=icons/icon.png");
     println!("cargo:rerun-if-changed=icons/icon.icns");
-    tauri_build::build()
+    tauri_build::try_build(
+        tauri_build::Attributes::new()
+            .app_manifest(tauri_build::AppManifest::new().commands(APP_COMMANDS)),
+    )
+    .expect("failed to run tauri-build");
 }
