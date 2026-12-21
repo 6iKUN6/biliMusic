@@ -107,7 +107,7 @@ export function DiagnosticsModal({
         {/* Summary & Actions */}
         <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[var(--bm-border)] bg-[var(--bm-bg-surface)] px-3 py-2 text-[11px] text-[var(--bm-text-muted)]">
           <span>
-            v{versionInfo?.webVersion ?? '0.1.3'} · {versionInfo?.platform ?? 'unknown'} · 共{' '}
+            v{versionInfo?.webVersion ?? __APP_VERSION__} · {versionInfo?.platform ?? 'unknown'} · 共{' '}
             <strong className="text-[var(--bm-text-primary)]">{entries.length}</strong> 条（最多保留
             100 条）
           </span>

@@ -120,10 +120,16 @@ export function App() {
   };
 
   useEffect(() => {
-    void biliApi
-      .getAppVersionInfo()
-      .then((info) => setVersionInfo(info))
-      .catch(() => {});
+    const fetchVersion = () =>
+      biliApi
+        .getAppVersionInfo()
+        .then((info) => setVersionInfo(info))
+        .catch(() => {});
+
+    void fetchVersion();
+    const retryTimer = window.setTimeout(() => {
+      void fetchVersion();
+    }, 1200);
 
     const timer = window.setTimeout(() => {
       void biliApi
@@ -136,7 +142,10 @@ export function App() {
         })
         .catch(() => {});
     }, 3000);
-    return () => window.clearTimeout(timer);
+    return () => {
+      window.clearTimeout(retryTimer);
+      window.clearTimeout(timer);
+    };
   }, []);
 
   // Unified top search / BV input

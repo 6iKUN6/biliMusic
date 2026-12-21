@@ -80,6 +80,21 @@ export function SettingsView({
   const [developerMode, setDeveloperMode] = useState(false);
   const [diagModalOpen, setDiagModalOpen] = useState(false);
   const [diagCount, setDiagCount] = useState<number | null>(null);
+  const [localVersionInfo, setLocalVersionInfo] = useState<AppVersionInfo | null>(versionInfo);
+
+  const effectiveVersionInfo = versionInfo ?? localVersionInfo;
+  const displayVersion = effectiveVersionInfo?.webVersion ?? __APP_VERSION__;
+
+  useEffect(() => {
+    if (versionInfo) {
+      setLocalVersionInfo(versionInfo);
+      return;
+    }
+    void biliApi
+      .getAppVersionInfo()
+      .then((info) => setLocalVersionInfo(info))
+      .catch(() => {});
+  }, [versionInfo]);
 
   useEffect(() => {
     void biliApi
@@ -319,9 +334,9 @@ export function SettingsView({
                 ? `发现新版本 v${availableUpdate.latestVersion}（${
                     availableUpdate.updateKind === 'web' ? '支持应用内热更新' : '完整安装包'
                   }）`
-                : versionInfo?.isHotUpdated
-                  ? `当前 v${versionInfo.webVersion}（热更新 · 基座 v${versionInfo.nativeVersion}）`
-                  : `当前版本 v${versionInfo?.webVersion ?? '0.1.0'}`
+                : effectiveVersionInfo?.isHotUpdated
+                  ? `当前 v${effectiveVersionInfo.webVersion}（热更新 · 基座 v${effectiveVersionInfo.nativeVersion}）`
+                  : `当前版本 v${displayVersion}`
           }
           onClick={async () => {
             if (checkingUpdate) return;
@@ -359,11 +374,11 @@ export function SettingsView({
             )
           }
         />
-        {versionInfo?.isHotUpdated && (
+        {effectiveVersionInfo?.isHotUpdated && (
           <SettingsItem
             icon={<RotateCcw className="h-4 w-4" strokeWidth={2} />}
             title="恢复内置前端版本"
-            subtitle={`回退至安装包自带的 v${versionInfo.nativeVersion}`}
+            subtitle={`回退至安装包自带的 v${effectiveVersionInfo.nativeVersion}`}
             onClick={async () => {
               if (rollingBack) return;
               setRollingBack(true);
@@ -416,14 +431,14 @@ export function SettingsView({
       </SettingsGroup>
 
       <p className="px-2 text-center text-[11px] text-[var(--bm-text-muted)]">
-        BiliMusic v{versionInfo?.webVersion ?? '0.1.3'}
-        {versionInfo?.isHotUpdated ? ' · 热更新' : ''}
+        BiliMusic v{displayVersion}
+        {effectiveVersionInfo?.isHotUpdated ? ' · 热更新' : ''}
       </p>
 
       <DiagnosticsModal
         open={diagModalOpen}
         onClose={() => setDiagModalOpen(false)}
-        versionInfo={versionInfo}
+        versionInfo={effectiveVersionInfo}
         onLogsChanged={(count) => setDiagCount(count)}
       />
     </div>
