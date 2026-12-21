@@ -130,6 +130,7 @@ jobs:
         working-directory: apps/desktop
         run: |
           ./node_modules/.bin/tauri android init --ci
+          ./node_modules/.bin/tauri icon src/assets/logo-pink-white.png
           MANIFEST="src-tauri/gen/android/app/src/main/AndroidManifest.xml"
           if ! grep -q 'usesCleartextTraffic' "$MANIFEST"; then
             sed -i 's/<application/<application android:usesCleartextTraffic="true"/' "$MANIFEST"

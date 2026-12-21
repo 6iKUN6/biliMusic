@@ -2,6 +2,18 @@
 
 All notable changes to **BiliMusic** will be documented in this file.
 
+## [0.1.1] - 2026-12-21
+
+### Added
+- **In-App Frontend Hot Update & Version Check**: Automatic background check against GitHub Releases with smart routing between lightweight in-app web bundle hot updates (`web-bundle.tar.gz` + SHA-256 verification + instant reload + one-click rollback) and full native installer upgrades.
+- **Zero-Server Local Diagnostics**: Global Rust `panic::set_hook` + React `ErrorBoundary` + global JS error capture persisted locally to `logs/diagnostics.log`, with a one-click copy diagnostic report button in Settings.
+- **Windows Frameless Window Controls**: Custom minimize / maximize / close-to-tray controls on Windows/Linux desktop.
+- **macOS Homebrew Tap**: Official `6iKUN6/homebrew-tap` support (`brew install --cask --no-quarantine 6iKUN6/tap/bilimusic`).
+
+### Fixed
+- **Windows Crash During Track Loading**: Fixed a Rust Tokio runtime panic triggered when `prefetch_audio` ran synchronously on the WebView UI thread; added playback request sequence guarding to prevent rapid-click race conditions.
+- **Android APK Installation (`packageinfo is null`) & App Icon**: Signed release APKs with `zipalign` + `apksigner` and generated the BiliMusic brand icon in Android CI builds.
+
 ## [0.1.0] - 2026-12-19
 
 ### Added

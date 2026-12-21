@@ -95,60 +95,11 @@ brew install --cask --no-quarantine 6iKUN6/tap/bilimusic
 
 ---
 
-## 🏗 Monorepo 架构
+## 🛠 参与开发与发版
 
-```text
-biliMusic/
-├── apps/
-│   └── desktop/            # Tauri v2 应用（macOS / Windows / iOS / Android）
-├── packages/
-│   ├── ui/                 # @bili-music/ui — 基于 Radix/shadcn 理念的粉色主题组件库
-│   └── shared/             # @bili-music/shared — 跨端共享 TS 模型与格式化工具
-├── crates/
-│   └── bili-core/          # 纯 Rust 核心库（WBI 签名、B站 API、本地代理、SQLite、弹幕）
-└── scripts/
-    └── mobile-setup.sh     # iOS / Android 交叉编译与权限一键初始化脚本
-```
+想了解 Monorepo 架构、本地编译调试（macOS / Windows / iOS / Android）、CI 自动发版及前端热更新流程，请查阅开发文档：
 
----
-
-## 🚀 本地开发
-
-### 环境要求
-- Node.js >= 20 & pnpm >= 9
-- Rust (`rustup stable`)
-- macOS 需安装 Xcode Command Line Tools（开发 iOS 需 Xcode；开发 Android 需 Android Studio + NDK）
-
-### 启动 macOS 桌面端
-
-```bash
-pnpm install
-pnpm tauri:dev
-```
-
-### 启动 iOS / Android 移动端
-
-```bash
-# 首次初始化交叉编译目标与移动端权限
-pnpm mobile:setup
-
-# 启动 iOS 模拟器
-pnpm tauri:ios:dev
-
-# 启动 Android 模拟器 / 真机
-pnpm tauri:android:dev
-```
-
----
-
-## 📦 版本管理与发布
-
-本项目遵循 [Semantic Versioning](https://semver.org/) 规范，通过 GitHub Actions 自动构建发布安装包（默认创建为草稿 Release）：
-
-```bash
-git tag v0.1.0
-git push origin main --tags
-```
+👉 **[开发与发布指南（docs/DEVELOPMENT.md）](./docs/DEVELOPMENT.md)**
 
 ---
 
