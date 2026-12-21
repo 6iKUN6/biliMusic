@@ -2,7 +2,7 @@
 
 All notable changes to **BiliMusic** will be documented in this file.
 
-## [0.1.2] - 2026-12-21
+## [0.1.3] - 2026-12-21
 
 ### Fixed
 - **Android Release Audio Playback**: Fixed `AndroidManifest.xml` cleartext placeholder (`usesCleartextTraffic="${usesCleartextTraffic}"`) and added `network_security_config.xml` so Android release APKs can stream from the local `127.0.0.1` AudioProxy without `NotSupportedError`.
