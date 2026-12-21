@@ -1,46 +1,28 @@
-name: Release BiliMusic
+name: Release Full App
 
 on:
   push:
     tags:
       - 'v*'
-  workflow_dispatch:
-    inputs:
-      mode:
-        description: 'Release mode: web-only (fast frontend hot-update) or android-only'
-        type: choice
-        options:
-          - web-only
-          - android-only
-        default: 'web-only'
-      tag:
-        description: 'Release tag (e.g. v0.1.1)'
-        required: true
-        default: 'v0.1.1'
-      min_native_version:
-        description: 'Minimum compatible native app version for web hot-update (e.g. 0.1.0)'
-        required: false
-        default: '0.1.0'
-      notes:
-        description: 'Release notes for hot-update modal'
-        required: false
-        default: '界面体验优化与问题修复'
 
 permissions:
   contents: write
 
 jobs:
   publish-desktop:
-    if: github.event_name == 'push'
+    name: Build Desktop (${{ matrix.label }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - platform: macos-latest
+          - label: macOS ARM64
+            platform: macos-latest
             args: '--target aarch64-apple-darwin'
-          - platform: macos-latest
+          - label: macOS Intel
+            platform: macos-latest
             args: '--target x86_64-apple-darwin'
-          - platform: windows-latest
+          - label: Windows x64
+            platform: windows-latest
             args: ''
 
     runs-on: ${{ matrix.platform }}
@@ -69,7 +51,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build desktop bundle and create draft Release
+      - name: Build desktop bundle and upload to draft Release
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -83,8 +65,8 @@ jobs:
           args: ${{ matrix.args }}
 
   publish-android:
+    name: Build & Sign Android APK
     needs: publish-desktop
-    if: always() && ((github.event_name == 'workflow_dispatch' && inputs.mode == 'android-only') || (github.event_name == 'push' && needs.publish-desktop.result == 'success'))
     runs-on: ubuntu-latest
 
     steps:
@@ -112,8 +94,6 @@ jobs:
           NDK_DIR="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$SDK_DIR"/ndk/* | sort -V | tail -n 1)}"
           echo "ANDROID_HOME=$SDK_DIR" >> $GITHUB_ENV
           echo "NDK_HOME=$NDK_DIR" >> $GITHUB_ENV
-          echo "Using ANDROID_HOME=$SDK_DIR"
-          echo "Using NDK_HOME=$NDK_DIR"
 
       - name: Setup Rust stable with Android target
         uses: dtolnay/rust-toolchain@stable
@@ -126,7 +106,7 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Initialize & Build Android ARM64 APK
+      - name: Initialize, generate brand icon & build Android ARM64 APK
         working-directory: apps/desktop
         run: |
           ./node_modules/.bin/tauri android init --ci
@@ -137,19 +117,17 @@ jobs:
           fi
           ./node_modules/.bin/tauri android build --apk --target aarch64
 
-      - name: Sign and upload Android APK to Release
+      - name: Sign & upload Android APK to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARGET_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          TARGET_TAG: ${{ github.ref_name }}
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
           ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           APK_FILE=$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          echo "Found raw APK: $APK_FILE"
           BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
-          echo "Using build-tools: $BUILD_TOOLS"
 
           if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
             echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/release.jks
@@ -157,7 +135,6 @@ jobs:
             KEY_ALIAS="${ANDROID_KEY_ALIAS:-bilimusic}"
             KEY_PASS="${ANDROID_KEY_PASS:-$KEYSTORE_PASS}"
           else
-            echo "No ANDROID_KEYSTORE_BASE64 secret found; generating ephemeral signing key"
             KEYSTORE_PASS="bilimusic-ephemeral-pass"
             KEY_ALIAS="bilimusic"
             KEY_PASS="$KEYSTORE_PASS"
@@ -182,8 +159,8 @@ jobs:
           gh release upload "$TARGET_TAG" "$OUT_APK" --clobber
 
   publish-web-bundle:
+    name: Build Hot-Update Web Bundle
     needs: publish-desktop
-    if: always() && ((github.event_name == 'workflow_dispatch' && inputs.mode == 'web-only') || (github.event_name == 'push' && needs.publish-desktop.result == 'success'))
     runs-on: ubuntu-latest
 
     steps:
@@ -207,17 +184,11 @@ jobs:
 
       - name: Package web-bundle.tar.gz and update.json
         env:
-          TARGET_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          MIN_NATIVE: ${{ github.event_name == 'workflow_dispatch' && inputs.min_native_version || '' }}
-          RELEASE_NOTES: ${{ github.event_name == 'workflow_dispatch' && inputs.notes || '' }}
+          TARGET_TAG: ${{ github.ref_name }}
           REPO: ${{ github.repository }}
         run: |
           export VERSION="${TARGET_TAG#v}"
-          if [ -z "$MIN_NATIVE" ]; then
-            export MIN_NATIVE=$(node -e "console.log(require('./apps/desktop/src-tauri/tauri.conf.json').version)")
-          else
-            export MIN_NATIVE
-          fi
+          export MIN_NATIVE=$(node -e "console.log(require('./apps/desktop/src-tauri/tauri.conf.json').version)")
           tar --format=ustar -czf web-bundle.tar.gz -C apps/desktop/dist .
           export SHA256=$(sha256sum web-bundle.tar.gz | awk '{print $1}')
           export SIZE=$(stat -c%s web-bundle.tar.gz)
@@ -227,7 +198,7 @@ jobs:
               version: process.env.VERSION,
               minNativeVersion: process.env.MIN_NATIVE,
               publishedAt: new Date().toISOString(),
-              notes: process.env.RELEASE_NOTES || "See CHANGELOG.md for details.",
+              notes: "See CHANGELOG.md for details.",
               releaseUrl: `https://github.com/${process.env.REPO}/releases/tag/${process.env.TARGET_TAG}`,
               webBundle: {
                 url: `https://github.com/${process.env.REPO}/releases/download/${process.env.TARGET_TAG}/web-bundle.tar.gz`,
@@ -243,21 +214,17 @@ jobs:
       - name: Upload web-bundle.tar.gz and update.json to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          TARGET_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
-          RELEASE_NOTES: ${{ github.event_name == 'workflow_dispatch' && inputs.notes || 'See [CHANGELOG.md](./CHANGELOG.md) for details.' }}
+          TARGET_TAG: ${{ github.ref_name }}
         run: |
-          if ! gh release view "$TARGET_TAG" >/dev/null 2>&1; then
-            gh release create "$TARGET_TAG" --title "BiliMusic $TARGET_TAG" --notes "$RELEASE_NOTES"
-          fi
           gh release upload "$TARGET_TAG" web-bundle.tar.gz update.json --clobber
 
   finalize-release:
+    name: Publish Release & Sync Homebrew Tap
     needs: [publish-desktop, publish-android, publish-web-bundle]
-    if: github.event_name == 'push' && needs.publish-desktop.result == 'success' && needs.publish-android.result == 'success' && needs.publish-web-bundle.result == 'success'
     runs-on: ubuntu-latest
 
     steps:
-      - name: Publish Release
+      - name: Publish Release as Latest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_TAG: ${{ github.ref_name }}
@@ -274,6 +241,7 @@ jobs:
             echo "HOMEBREW_TAP_DEPLOY_KEY is not configured; skipping Homebrew Tap update"
             exit 0
           fi
+
           VERSION="${TARGET_TAG#v}"
           ARM_DMG="BiliMusic_${VERSION}_aarch64.dmg"
           X64_DMG="BiliMusic_${VERSION}_x64.dmg"
@@ -281,8 +249,6 @@ jobs:
           gh release download "$TARGET_TAG" -p "$ARM_DMG" -p "$X64_DMG" -D /tmp/dmg
           ARM_SHA=$(sha256sum "/tmp/dmg/$ARM_DMG" | awk '{print $1}')
           X64_SHA=$(sha256sum "/tmp/dmg/$X64_DMG" | awk '{print $1}')
-          echo "ARM64 SHA256: $ARM_SHA"
-          echo "X64   SHA256: $X64_SHA"
 
           mkdir -p ~/.ssh
           printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/homebrew_tap_key
@@ -328,7 +294,5 @@ jobs:
           if ! git diff --cached --quiet; then
             git commit -m "chore: bump bilimusic to v${VERSION}"
             GIT_SSH_COMMAND="ssh -i ~/.ssh/homebrew_tap_key -o IdentitiesOnly=yes" git push origin main
-          else
-            echo "Casks/bilimusic.rb already up to date"
           fi
           rm -rf /tmp/dmg /tmp/homebrew-tap ~/.ssh/homebrew_tap_key

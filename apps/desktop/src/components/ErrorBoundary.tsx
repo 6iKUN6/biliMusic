@@ -1,5 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react';
 import { biliApi } from '../lib/tauri';
+import { copyToClipboard } from '../lib/clipboard';
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -36,9 +37,11 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   private handleCopyReport = async () => {
     try {
       const report = await biliApi.getDiagnosticReport();
-      await navigator.clipboard.writeText(report);
-      this.setState({ copied: true });
-      window.setTimeout(() => this.setState({ copied: false }), 2200);
+      const ok = await copyToClipboard(report);
+      if (ok) {
+        this.setState({ copied: true });
+        window.setTimeout(() => this.setState({ copied: false }), 2200);
+      }
     } catch {
       // ignore
     }

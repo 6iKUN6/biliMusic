@@ -3,6 +3,7 @@ import { Check, Copy, Download, ExternalLink, Loader2, Sparkles, Zap } from 'luc
 import { formatBytes, type UpdateCheckResult } from '@bili-music/shared';
 import { Button, Modal } from '@bili-music/ui';
 import { biliApi } from '../lib/tauri';
+import { copyToClipboard } from '../lib/clipboard';
 
 interface UpdateModalProps {
   open: boolean;
@@ -44,12 +45,10 @@ export function UpdateModal({ open, onClose, update, platform }: UpdateModalProp
   };
 
   const handleCopyBrew = async () => {
-    try {
-      await navigator.clipboard.writeText(BREW_UPGRADE_CMD);
+    const ok = await copyToClipboard(BREW_UPGRADE_CMD);
+    if (ok) {
       setCopiedBrew(true);
       setTimeout(() => setCopiedBrew(false), 2000);
-    } catch {
-      // ignore clipboard errors
     }
   };
 

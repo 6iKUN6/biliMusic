@@ -1,0 +1,86 @@
+name: Publish Web Hotfix
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'New hotfix version tag (e.g. v0.1.2)'
+        required: true
+        default: 'v0.1.2'
+      min_native_version:
+        description: 'Minimum compatible native app version (e.g. 0.1.1)'
+        required: true
+        default: '0.1.1'
+      notes:
+        description: 'Release notes shown in the in-app update modal'
+        required: false
+        default: '前端体验优化与问题修复'
+
+permissions:
+  contents: write
+
+jobs:
+  publish-web-hotfix:
+    name: Build & Publish Frontend Hot-Update
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build frontend bundle
+        run: pnpm --filter @bili-music/desktop build
+
+      - name: Package web-bundle.tar.gz and update.json
+        env:
+          TARGET_TAG: ${{ inputs.tag }}
+          MIN_NATIVE: ${{ inputs.min_native_version }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+          REPO: ${{ github.repository }}
+        run: |
+          export VERSION="${TARGET_TAG#v}"
+          export MIN_NATIVE
+          tar --format=ustar -czf web-bundle.tar.gz -C apps/desktop/dist .
+          export SHA256=$(sha256sum web-bundle.tar.gz | awk '{print $1}')
+          export SIZE=$(stat -c%s web-bundle.tar.gz)
+          node -e '
+            const fs = require("fs");
+            const manifest = {
+              version: process.env.VERSION,
+              minNativeVersion: process.env.MIN_NATIVE,
+              publishedAt: new Date().toISOString(),
+              notes: process.env.RELEASE_NOTES || "前端体验优化与问题修复",
+              releaseUrl: `https://github.com/${process.env.REPO}/releases/tag/${process.env.TARGET_TAG}`,
+              webBundle: {
+                url: `https://github.com/${process.env.REPO}/releases/download/${process.env.TARGET_TAG}/web-bundle.tar.gz`,
+                sha256: process.env.SHA256,
+                size: Number(process.env.SIZE),
+              },
+            };
+            fs.writeFileSync("update.json", JSON.stringify(manifest, null, 2));
+          '
+          cat update.json
+        shell: bash
+
+      - name: Create or update Release & upload hot-update assets
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ inputs.tag }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: |
+          if ! gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            gh release create "$TARGET_TAG" --title "BiliMusic $TARGET_TAG (Web Hotfix)" --notes "$RELEASE_NOTES" --latest
+          fi
+          gh release upload "$TARGET_TAG" web-bundle.tar.gz update.json --clobber

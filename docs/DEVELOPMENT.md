@@ -95,8 +95,7 @@ pnpm --filter @bili-music/desktop build
 当**仅修改了前端 UI / 交互**、未改动 Rust 基座接口时：
 
 1. 将代码推送到 `main`。
-2. 打开 GitHub 仓库 → **Actions** → **Release BiliMusic** → 点击 **Run workflow**：
-   - `mode`：选择 `web-only`
+2. 打开 GitHub 仓库 → **Actions** → **Publish Web Hotfix** → 点击 **Run workflow**：
    - `tag`：填写新版本号（如 `v0.1.2`）
    - `min_native_version`：填写最低兼容基座版本（如 `0.1.1`）
    - `notes`：填写更新日志（会直接展示在应用内更新弹窗中）

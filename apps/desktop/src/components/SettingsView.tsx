@@ -27,6 +27,7 @@ import {
 } from '@bili-music/shared';
 import { Avatar, Switch } from '@bili-music/ui';
 import { biliApi } from '../lib/tauri';
+import { copyToClipboard } from '../lib/clipboard';
 import {
   applyThemeMode,
   getStoredThemeMode,
@@ -77,7 +78,7 @@ export function SettingsView({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
   const [rollingBack, setRollingBack] = useState(false);
-  const [copiedDiag, setCopiedDiag] = useState(false);
+  const [diagCopyState, setDiagCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
 
   useEffect(() => {
     return subscribeThemeChange((mode) => {
@@ -354,23 +355,31 @@ export function SettingsView({
         <SettingsItem
           icon={<Bug className="h-4 w-4" strokeWidth={2} />}
           title="复制本地诊断日志"
-          subtitle="遇到闪退或异常时可复制堆栈日志并前往 GitHub Issues 反馈（纯本地存储）"
+          subtitle={
+            diagCopyState === 'copied'
+              ? '已复制到剪贴板，可直接粘贴到 GitHub Issues'
+              : diagCopyState === 'error'
+                ? '复制失败，请稍后重试'
+                : '遇到闪退或异常时可复制堆栈日志并前往 GitHub Issues 反馈（纯本地存储）'
+          }
           onClick={async () => {
             try {
               const report = await biliApi.getDiagnosticReport();
-              await navigator.clipboard.writeText(report);
-              setCopiedDiag(true);
-              window.setTimeout(() => setCopiedDiag(false), 2200);
+              const ok = await copyToClipboard(report);
+              setDiagCopyState(ok ? 'copied' : 'error');
             } catch {
-              // ignore
+              setDiagCopyState('error');
             }
+            window.setTimeout(() => setDiagCopyState('idle'), 2600);
           }}
           right={
-            copiedDiag ? (
+            diagCopyState === 'copied' ? (
               <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-500">
                 <Check className="h-3.5 w-3.5" />
                 已复制
               </span>
+            ) : diagCopyState === 'error' ? (
+              <span className="text-xs font-medium text-[var(--bm-danger)]">失败</span>
             ) : (
               <Copy className="h-4 w-4 text-[var(--bm-text-muted)]" />
             )
