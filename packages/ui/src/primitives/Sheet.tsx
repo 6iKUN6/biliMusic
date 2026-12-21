@@ -105,11 +105,11 @@ export function Sheet({
               : { transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)' }
           }
           className={cn(
-            'fixed inset-y-0 right-0 z-50 flex w-96 max-w-[90vw] flex-col border-l border-[var(--bm-border)] bg-[var(--bm-bg-elevated)] shadow-[var(--bm-shadow-md)] outline-none pt-[env(safe-area-inset-top,0px)] pb-[env(safe-area-inset-bottom,0px)]',
+            'fixed top-0 bottom-0 right-0 z-50 flex h-[100dvh] max-h-[100dvh] w-96 max-w-[90vw] flex-col border-l border-[var(--bm-border)] bg-[var(--bm-bg-elevated)] shadow-[var(--bm-shadow-md)] outline-none',
             className,
           )}
         >
-          <div className="flex items-center justify-between gap-2 border-b border-[var(--bm-border)] px-5 py-4">
+          <div className="flex shrink-0 items-center justify-between gap-2 border-b border-[var(--bm-border)] px-5 pb-3.5 pt-[max(14px,calc(env(safe-area-inset-top,0px)+10px))] md:py-4">
             <div className="min-w-0">
               <DialogPrimitive.Title className="text-sm font-bold text-[var(--bm-text-primary)]">
                 {title}
@@ -129,7 +129,9 @@ export function Sheet({
               </DialogPrimitive.Close>
             </div>
           </div>
-          <div className="flex-1 overflow-y-auto p-3">{children}</div>
+          <div className="flex-1 min-h-0 overflow-y-auto p-3 pb-[max(20px,calc(env(safe-area-inset-bottom,0px)+16px))] md:pb-3">
+            {children}
+          </div>
         </DialogPrimitive.Content>
       </DialogPrimitive.Portal>
     </DialogPrimitive.Root>

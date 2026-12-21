@@ -20,7 +20,7 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
         <DialogPrimitive.Content
           aria-describedby={undefined}
           className={cn(
-            'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 rounded-[var(--bm-radius-lg)] bg-[var(--bm-bg-elevated)] p-6 shadow-[var(--bm-shadow-md)] border border-[var(--bm-border)] outline-none',
+            'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-[var(--bm-radius-lg)] bg-[var(--bm-bg-elevated)] p-6 shadow-[var(--bm-shadow-md)] border border-[var(--bm-border)] outline-none',
             className,
           )}
         >
