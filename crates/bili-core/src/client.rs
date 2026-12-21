@@ -26,6 +26,8 @@ struct WbiKeys {
 #[derive(Clone)]
 pub struct BiliClient {
     http: reqwest::Client,
+    /// Dedicated HTTP client for long-lived audio streaming (no total request timeout)
+    stream_http: reqwest::Client,
     wbi_keys: Arc<RwLock<Option<WbiKeys>>>,
     cookie_header: Arc<RwLock<String>>,
     /// Client-side rate limiter to prevent rapid burst requests from triggering Bilibili 412 risk control
@@ -39,13 +41,22 @@ impl BiliClient {
         headers.insert(REFERER, HeaderValue::from_static(BILI_REFERER));
 
         let http = reqwest::Client::builder()
+            .default_headers(headers.clone())
+            .cookie_store(true)
+            .connect_timeout(Duration::from_secs(10))
+            .timeout(Duration::from_secs(20))
+            .build()?;
+
+        let stream_http = reqwest::Client::builder()
             .default_headers(headers)
             .cookie_store(true)
-            .timeout(Duration::from_secs(20))
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(45))
             .build()?;
 
         Ok(Self {
             http,
+            stream_http,
             wbi_keys: Arc::new(RwLock::new(None)),
             cookie_header: Arc::new(RwLock::new(String::new())),
             last_api_req: Arc::new(Mutex::new(Instant::now() - Duration::from_secs(1))),
@@ -64,6 +75,10 @@ impl BiliClient {
 
     pub fn http(&self) -> &reqwest::Client {
         &self.http
+    }
+
+    pub fn stream_http(&self) -> &reqwest::Client {
+        &self.stream_http
     }
 
     pub async fn cookie_string(&self) -> String {

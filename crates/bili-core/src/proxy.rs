@@ -453,7 +453,7 @@ async fn fetch_upstream(
     range: Option<&str>,
 ) -> reqwest::Result<reqwest::Response> {
     let mut req = client
-        .http()
+        .stream_http()
         .get(url)
         .header(reqwest::header::REFERER, BILI_REFERER)
         .header(reqwest::header::USER_AGENT, DEFAULT_UA);
