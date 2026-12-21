@@ -136,15 +136,49 @@ jobs:
           fi
           ./node_modules/.bin/tauri android build --apk --target aarch64
 
-      - name: Upload Android APK to Release
+      - name: Sign and upload Android APK to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TARGET_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
         run: |
           APK_FILE=$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          echo "Found APK: $APK_FILE"
-          cp "$APK_FILE" "BiliMusic-${TARGET_TAG}-android-arm64.apk"
-          gh release upload "$TARGET_TAG" "BiliMusic-${TARGET_TAG}-android-arm64.apk" --clobber
+          echo "Found raw APK: $APK_FILE"
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)
+          echo "Using build-tools: $BUILD_TOOLS"
+
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 --decode > /tmp/release.jks
+            KEYSTORE_PASS="$ANDROID_KEYSTORE_PASS"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS:-bilimusic}"
+            KEY_PASS="${ANDROID_KEY_PASS:-$KEYSTORE_PASS}"
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret found; generating ephemeral signing key"
+            KEYSTORE_PASS="bilimusic-ephemeral-pass"
+            KEY_ALIAS="bilimusic"
+            KEY_PASS="$KEYSTORE_PASS"
+            keytool -genkeypair -v -keystore /tmp/release.jks -storetype PKCS12 \
+              -alias "$KEY_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYSTORE_PASS" -keypass "$KEY_PASS" \
+              -dname "CN=BiliMusic, OU=OpenSource, O=BiliMusic, L=Local, S=Local, C=CN"
+          fi
+
+          OUT_APK="BiliMusic-${TARGET_TAG}-android-arm64.apk"
+          "$BUILD_TOOLS/zipalign" -p -f 4 "$APK_FILE" aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks /tmp/release.jks \
+            --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass "pass:$KEYSTORE_PASS" \
+            --key-pass "pass:$KEY_PASS" \
+            --out "$OUT_APK" \
+            aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose "$OUT_APK"
+          rm -f /tmp/release.jks aligned.apk
+
+          gh release upload "$TARGET_TAG" "$OUT_APK" --clobber
 
   publish-web-bundle:
     needs: publish-desktop

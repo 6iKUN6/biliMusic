@@ -1,3 +1,5 @@
+mod diagnostics;
+
 use bili_core::{
     clear_audio_cache, get_cache_stats, start_audio_proxy, AppVersionInfo, ArtistRecord,
     AudioProxy, AudioStreamInfo, BiliClient, CacheStats, DanmakuItem, FavFolder, FavMediaItem,
@@ -12,6 +14,7 @@ struct AppState {
     db: LocalDb,
     proxy: AudioProxy,
     updater: WebUpdater,
+    data_dir: PathBuf,
     cookie_path: PathBuf,
     cache_dir: PathBuf,
 }
@@ -161,8 +164,9 @@ async fn get_audio_meta(
 }
 
 #[tauri::command]
-fn prefetch_audio(bvid: String, cid: u64, state: State<'_, AppState>) {
+async fn prefetch_audio(bvid: String, cid: u64, state: State<'_, AppState>) -> Result<(), String> {
     state.proxy.prefetch(bvid, cid);
+    Ok(())
 }
 
 #[tauri::command]
@@ -491,6 +495,27 @@ async fn rollback_web_update(app: AppHandle, state: State<'_, AppState>) -> Resu
     Ok(())
 }
 
+#[tauri::command]
+fn append_diagnostic_log(
+    level: String,
+    source: String,
+    message: String,
+    state: State<'_, AppState>,
+) {
+    diagnostics::append_entry(&state.data_dir, &level, &source, &message);
+}
+
+#[tauri::command]
+fn get_diagnostic_report(state: State<'_, AppState>) -> String {
+    let info = state.updater.get_version_info(current_platform_name());
+    diagnostics::read_report(&state.data_dir, &info.native_version, &info.web_version)
+}
+
+#[tauri::command]
+fn clear_diagnostic_logs(state: State<'_, AppState>) -> Result<(), String> {
+    diagnostics::clear_logs(&state.data_dir).map_err(|e| e.to_string())
+}
+
 fn resolve_data_dir(app: &AppHandle) -> PathBuf {
     app.path()
         .app_data_dir()
@@ -550,6 +575,7 @@ pub fn run() {
         .setup(|app| {
             let bili = BiliClient::new().expect("failed to init BiliClient");
             let data_dir = resolve_data_dir(app.handle());
+            diagnostics::install_panic_hook(data_dir.clone(), env!("CARGO_PKG_VERSION"));
             let cookie_path = data_dir.join("session.cookie");
             let db_path = data_dir.join("bilimusic.db");
             let cache_dir = data_dir.join("audio_cache");
@@ -597,6 +623,7 @@ pub fn run() {
                 db,
                 proxy,
                 updater,
+                data_dir,
                 cookie_path,
                 cache_dir,
             });
@@ -666,6 +693,9 @@ pub fn run() {
             install_web_update,
             apply_web_update,
             rollback_web_update,
+            append_diagnostic_log,
+            get_diagnostic_report,
+            clear_diagnostic_logs,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BiliMusic desktop");

@@ -11,6 +11,8 @@ import {
 } from '@bili-music/shared';
 import { biliApi } from '../lib/tauri';
 
+let latestPlayRequestSeq = 0;
+
 interface PlayerStore {
   // Queue & Playback
   queue: Track[];
@@ -379,6 +381,8 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     const track = queue[index];
     if (!track) return;
 
+    const requestSeq = ++latestPlayRequestSeq;
+
     const nextPlayed = playedBvids.includes(track.bvid)
       ? playedBvids
       : [...playedBvids.slice(-50), track.bvid];
@@ -395,6 +399,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
 
     try {
       const meta = await biliApi.getAudioMeta(track.bvid, track.cid);
+      if (requestSeq !== latestPlayRequestSeq) {
+        return;
+      }
       const separator = meta.streamUrl.includes('?') ? '&' : '?';
       set({
         streamUrl: `${meta.streamUrl}${separator}_t=${Date.now()}`,
@@ -417,12 +424,16 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         biliApi.getSkipSegments(track.bvid, track.cid).catch(() => []),
         biliApi.getTrackTrim(track.id).catch(() => null),
       ]).then(([segments, trim]) => {
+        if (requestSeq !== latestPlayRequestSeq) return;
         const latest = get();
         if (latest.queue[latest.currentIndex]?.id === track.id) {
           set({ skipSegments: segments, currentTrim: trim });
         }
       });
     } catch (err) {
+      if (requestSeq !== latestPlayRequestSeq) {
+        return;
+      }
       set({
         isLoadingStream: false,
         isPlaying: false,

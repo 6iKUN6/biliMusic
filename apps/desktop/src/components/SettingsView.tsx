@@ -1,6 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
+  Bug,
+  Check,
   ChevronRight,
+  Copy,
   DownloadCloud,
   ExternalLink,
   HardDrive,
@@ -74,6 +77,7 @@ export function SettingsView({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
   const [rollingBack, setRollingBack] = useState(false);
+  const [copiedDiag, setCopiedDiag] = useState(false);
 
   useEffect(() => {
     return subscribeThemeChange((mode) => {
@@ -347,6 +351,31 @@ export function SettingsView({
             }
           />
         )}
+        <SettingsItem
+          icon={<Bug className="h-4 w-4" strokeWidth={2} />}
+          title="复制本地诊断日志"
+          subtitle="遇到闪退或异常时可复制堆栈日志并前往 GitHub Issues 反馈（纯本地存储）"
+          onClick={async () => {
+            try {
+              const report = await biliApi.getDiagnosticReport();
+              await navigator.clipboard.writeText(report);
+              setCopiedDiag(true);
+              window.setTimeout(() => setCopiedDiag(false), 2200);
+            } catch {
+              // ignore
+            }
+          }}
+          right={
+            copiedDiag ? (
+              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-500">
+                <Check className="h-3.5 w-3.5" />
+                已复制
+              </span>
+            ) : (
+              <Copy className="h-4 w-4 text-[var(--bm-text-muted)]" />
+            )
+          }
+        />
         <SettingsItem
           icon={<Star className="h-4 w-4 fill-current" strokeWidth={1.8} />}
           title="开源项目地址 · GitHub"

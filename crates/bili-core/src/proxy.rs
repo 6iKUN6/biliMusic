@@ -36,6 +36,7 @@ struct ProxyState {
 #[derive(Clone)]
 pub struct AudioProxy {
     port: u16,
+    runtime: tokio::runtime::Handle,
     state: ProxyState,
 }
 
@@ -93,9 +94,10 @@ impl AudioProxy {
     }
 
     /// Background prefetch: warm up `url_cache` for the upcoming track so skipping feels instant.
+    /// Uses the stored Tokio runtime handle so it is safe to call from any thread (including GUI threads).
     pub fn prefetch(&self, bvid: String, cid: u64) {
         let state = self.state.clone();
-        tokio::spawn(async move {
+        self.runtime.spawn(async move {
             if state.cache_enabled.load(Ordering::Relaxed) {
                 let local_path = cache_file_path(&state.cache_dir, &bvid, cid);
                 if local_path.exists() {
@@ -144,7 +146,12 @@ pub async fn start_audio_proxy(
         }
     });
 
-    Ok(AudioProxy { port, state })
+    let runtime = tokio::runtime::Handle::current();
+    Ok(AudioProxy {
+        port,
+        runtime,
+        state,
+    })
 }
 
 pub fn get_cache_stats(cache_dir: &Path) -> CacheStats {

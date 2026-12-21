@@ -109,4 +109,8 @@ export const biliApi = {
   }) => invoke<void>('install_web_update', params),
   applyWebUpdate: () => invoke<void>('apply_web_update'),
   rollbackWebUpdate: () => invoke<void>('rollback_web_update'),
+  appendDiagnosticLog: (level: string, source: string, message: string) =>
+    invoke<void>('append_diagnostic_log', { level, source, message }),
+  getDiagnosticReport: () => invoke<string>('get_diagnostic_report'),
+  clearDiagnosticLogs: () => invoke<void>('clear_diagnostic_logs'),
 };
