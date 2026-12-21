@@ -24,6 +24,7 @@ export function SearchBox({
   className = '',
 }: SearchBoxProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [history, setHistory] = useState<string[]>([]);
   const [suggestions, setSuggestions] = useState<string[]>([]);
@@ -75,10 +76,18 @@ export function SearchBox({
     return () => window.clearTimeout(timer);
   }, [value, open]);
 
+  const dismissKeyboard = () => {
+    inputRef.current?.blur();
+    if (document.activeElement instanceof HTMLElement) {
+      document.activeElement.blur();
+    }
+  };
+
   const commitSearch = async (raw: string) => {
     const keyword = raw.trim();
     if (!keyword) return;
     setOpen(false);
+    dismissKeyboard();
     onChange(keyword);
     if (!extractBvid(keyword)) {
       try {
@@ -143,6 +152,9 @@ export function SearchBox({
     <div ref={containerRef} className={`relative flex-1 ${className}`}>
       <form onSubmit={handleSubmit} className="flex items-center gap-2">
         <Input
+          inputRef={inputRef}
+          type="text"
+          enterKeyHint="search"
           value={value}
           onFocus={() => {
             setOpen(true);

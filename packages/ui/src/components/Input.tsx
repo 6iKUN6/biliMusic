@@ -1,12 +1,13 @@
-import type { InputHTMLAttributes, ReactNode } from 'react';
+import type { InputHTMLAttributes, ReactNode, Ref } from 'react';
 import { cn } from '../utils/cn';
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   leftIcon?: ReactNode;
   rightSlot?: ReactNode;
+  inputRef?: Ref<HTMLInputElement>;
 }
 
-export function Input({ leftIcon, rightSlot, className, ...props }: InputProps) {
+export function Input({ leftIcon, rightSlot, inputRef, className, ...props }: InputProps) {
   return (
     <div
       className={cn(
@@ -22,6 +23,7 @@ export function Input({ leftIcon, rightSlot, className, ...props }: InputProps) 
         </span>
       )}
       <input
+        ref={inputRef}
         className="w-full min-w-0 bg-transparent text-[13px] text-[var(--bm-text-primary)] placeholder:text-[var(--bm-text-muted)] outline-none select-text"
         {...props}
       />

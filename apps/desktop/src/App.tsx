@@ -142,6 +142,10 @@ export function App() {
   // Unified top search / BV input
   const [queryInput, setQueryInput] = useState('');
   const [searching, setSearching] = useState(false);
+  const [searchKeyword, setSearchKeyword] = useState('');
+  const [searchPage, setSearchPage] = useState(1);
+  const [hasMoreSearch, setHasMoreSearch] = useState(false);
+  const [loadingMoreSearch, setLoadingMoreSearch] = useState(false);
   const [searchResults, setSearchResults] = useState<SearchResultItem[]>([]);
   const [localError, setLocalError] = useState<string | null>(null);
 
@@ -278,6 +282,9 @@ export function App() {
         setView({ type: 'import' });
       } else {
         const results = await biliApi.searchVideos(raw, 1);
+        setSearchKeyword(raw);
+        setSearchPage(1);
+        setHasMoreSearch(results.length >= 15);
         setSearchResults(results);
         setView({ type: 'search' });
       }
@@ -285,6 +292,35 @@ export function App() {
       setLocalError(err instanceof Error ? err.message : String(err));
     } finally {
       setSearching(false);
+    }
+  };
+
+  const loadMoreSearchResults = async () => {
+    if (!searchKeyword || loadingMoreSearch || !hasMoreSearch) return;
+    setLoadingMoreSearch(true);
+    setLocalError(null);
+    const nextPage = searchPage + 1;
+    try {
+      const more = await biliApi.searchVideos(searchKeyword, nextPage);
+      if (more.length === 0) {
+        setHasMoreSearch(false);
+      } else {
+        setSearchResults((prev) => {
+          const seen = new Set(prev.map((item) => item.bvid));
+          const unique = more.filter((item) => !seen.has(item.bvid));
+          if (unique.length === 0) {
+            setHasMoreSearch(false);
+          } else {
+            setHasMoreSearch(more.length >= 15);
+          }
+          return [...prev, ...unique];
+        });
+        setSearchPage(nextPage);
+      }
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoadingMoreSearch(false);
     }
   };
 
@@ -624,6 +660,9 @@ export function App() {
                       size="sm"
                       onClick={() => {
                         setSearchResults([]);
+                        setSearchKeyword('');
+                        setSearchPage(1);
+                        setHasMoreSearch(false);
                         setQueryInput('');
                       }}
                     >
@@ -691,6 +730,27 @@ export function App() {
                         </div>
                       </TrackContextMenu>
                     ))}
+                  </div>
+
+                  {/* Pagination Footer (Desktop & Mobile) */}
+                  <div className="flex justify-center pt-2 pb-1">
+                    {hasMoreSearch ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        loading={loadingMoreSearch}
+                        onClick={() => void loadMoreSearchResults()}
+                        className="rounded-full px-6"
+                      >
+                        {loadingMoreSearch
+                          ? '正在加载下一页...'
+                          : `加载更多（第 ${searchPage + 1} 页）`}
+                      </Button>
+                    ) : (
+                      <span className="text-xs text-[var(--bm-text-muted)]">
+                        已加载全部搜索结果
+                      </span>
+                    )}
                   </div>
                 </div>
               ) : (
