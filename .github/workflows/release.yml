@@ -4,12 +4,19 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Existing release tag to attach Android APK (e.g. v0.1.0)'
+        required: true
+        default: 'v0.1.0'
 
 permissions:
   contents: write
 
 jobs:
   publish-desktop:
+    if: github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -62,6 +69,7 @@ jobs:
 
   publish-android:
     needs: publish-desktop
+    if: always() && (github.event_name == 'workflow_dispatch' || needs.publish-desktop.result == 'success')
     runs-on: ubuntu-latest
 
     steps:
@@ -83,14 +91,14 @@ jobs:
           distribution: temurin
           java-version: 17
 
-      - name: Setup Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install Android NDK
+      - name: Configure preinstalled Android SDK & NDK
         run: |
-          sdkmanager "ndk;27.2.12479018"
-          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> $GITHUB_ENV
-          echo "NDK_HOME=$ANDROID_SDK_ROOT/ndk/27.2.12479018" >> $GITHUB_ENV
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          NDK_DIR="${ANDROID_NDK_LATEST_HOME:-$(ls -d "$SDK_DIR"/ndk/* | sort -V | tail -n 1)}"
+          echo "ANDROID_HOME=$SDK_DIR" >> $GITHUB_ENV
+          echo "NDK_HOME=$NDK_DIR" >> $GITHUB_ENV
+          echo "Using ANDROID_HOME=$SDK_DIR"
+          echo "Using NDK_HOME=$NDK_DIR"
 
       - name: Setup Rust stable with Android target
         uses: dtolnay/rust-toolchain@stable
@@ -116,7 +124,9 @@ jobs:
       - name: Upload Android APK to Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ github.event_name == 'workflow_dispatch' && inputs.tag || github.ref_name }}
         run: |
           APK_FILE=$(find apps/desktop/src-tauri/gen/android/app/build/outputs/apk -name "*.apk" | head -n 1)
-          cp "$APK_FILE" "BiliMusic-${{ github.ref_name }}-android-arm64.apk"
-          gh release upload "${{ github.ref_name }}" "BiliMusic-${{ github.ref_name }}-android-arm64.apk" --clobber
+          echo "Found APK: $APK_FILE"
+          cp "$APK_FILE" "BiliMusic-${TARGET_TAG}-android-arm64.apk"
+          gh release upload "$TARGET_TAG" "BiliMusic-${TARGET_TAG}-android-arm64.apk" --clobber
