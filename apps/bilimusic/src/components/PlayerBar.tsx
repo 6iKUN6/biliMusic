@@ -188,6 +188,7 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
     }
   });
   const [showLyrics, setShowLyrics] = useState(false);
+  const [trimPanelOpen, setTrimPanelOpen] = useState(false);
 
   const toggleDanmaku = () => {
     setDanmakuEnabled((prev) => {
@@ -934,43 +935,70 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
                 </IconButton>
               </div>
 
-              {/* Per-track Custom Trim Bar (SQLite Persisted) */}
-              <div className="mt-6 flex w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/75 px-3 py-2.5 backdrop-blur-sm">
-                <Scissors className="h-3.5 w-3.5 text-[var(--bm-brand)] shrink-0" />
-                <Button
-                  size="sm"
-                  variant="soft"
-                  onClick={() =>
-                    void setCurrentTrackTrim(
-                      Math.floor(displayTime),
-                      currentTrim?.endSec ?? null,
-                    )
-                  }
-                >
-                  设为起点
-                  {currentTrim?.startSec != null ? ` (${formatDuration(currentTrim.startSec)})` : ''}
-                </Button>
-                <Button
-                  size="sm"
-                  variant="soft"
-                  onClick={() =>
-                    void setCurrentTrackTrim(
-                      currentTrim?.startSec ?? null,
-                      Math.floor(displayTime),
-                    )
-                  }
-                >
-                  设为终点
-                  {currentTrim?.endSec != null ? ` (${formatDuration(currentTrim.endSec)})` : ''}
-                </Button>
-                {(currentTrim?.startSec != null || currentTrim?.endSec != null) && (
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => void clearCurrentTrackTrim()}
+              {/* Compact Scissors Toggle + Expandable Per-track Custom Trim Bar */}
+              <div className="mt-4 flex w-full flex-col items-center gap-2.5">
+                <Tooltip content="单曲片头/片尾裁剪（起点 / 终点）">
+                  <button
+                    type="button"
+                    onClick={() => setTrimPanelOpen((prev) => !prev)}
+                    aria-label="单曲裁剪"
+                    className={`relative inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors cursor-pointer ${
+                      trimPanelOpen ||
+                      currentTrim?.startSec != null ||
+                      currentTrim?.endSec != null
+                        ? 'border-[var(--bm-brand)]/40 bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]'
+                        : 'border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/70 text-[var(--bm-text-muted)] hover:text-[var(--bm-text-primary)]'
+                    }`}
                   >
-                    重置
-                  </Button>
+                    <Scissors className="h-3.5 w-3.5" strokeWidth={2} />
+                    {(currentTrim?.startSec != null || currentTrim?.endSec != null) && (
+                      <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[var(--bm-brand)]" />
+                    )}
+                  </button>
+                </Tooltip>
+
+                {trimPanelOpen && (
+                  <div className="flex w-full flex-wrap items-center justify-center gap-2 rounded-2xl border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/85 px-3 py-2.5 backdrop-blur-sm">
+                    <Button
+                      size="sm"
+                      variant="soft"
+                      onClick={() =>
+                        void setCurrentTrackTrim(
+                          Math.floor(displayTime),
+                          currentTrim?.endSec ?? null,
+                        )
+                      }
+                    >
+                      设为起点
+                      {currentTrim?.startSec != null
+                        ? ` (${formatDuration(currentTrim.startSec)})`
+                        : ''}
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="soft"
+                      onClick={() =>
+                        void setCurrentTrackTrim(
+                          currentTrim?.startSec ?? null,
+                          Math.floor(displayTime),
+                        )
+                      }
+                    >
+                      设为终点
+                      {currentTrim?.endSec != null
+                        ? ` (${formatDuration(currentTrim.endSec)})`
+                        : ''}
+                    </Button>
+                    {(currentTrim?.startSec != null || currentTrim?.endSec != null) && (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => void clearCurrentTrackTrim()}
+                      >
+                        重置
+                      </Button>
+                    )}
+                  </div>
                 )}
               </div>
             </div>
