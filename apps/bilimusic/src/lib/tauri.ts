@@ -31,11 +31,22 @@ export interface QrPollResult {
   user: UserProfile | null;
 }
 
+export type SearchOrder = 'totalrank' | 'click' | 'stow' | 'pubdate';
+
 export const biliApi = {
   getProxyPort: () => invoke<number>('get_proxy_port'),
   parseVideo: (input: string) => invoke<VideoInfo>('parse_video', { input }),
-  searchVideos: (keyword: string, page = 1) =>
-    invoke<SearchResultItem[]>('search_videos', { keyword, page }),
+  searchVideos: (
+    keyword: string,
+    page = 1,
+    options?: { order?: SearchOrder; musicOnly?: boolean },
+  ) =>
+    invoke<SearchResultItem[]>('search_videos', {
+      keyword,
+      page,
+      order: options?.order ?? 'totalrank',
+      musicOnly: options?.musicOnly ?? false,
+    }),
   getFavFolders: (mid: number) => invoke<FavFolder[]>('get_fav_folders', { mid }),
   getFavMedias: (mediaId: number, page = 1) =>
     invoke<FavMediaItem[]>('get_fav_medias', { mediaId, page }),

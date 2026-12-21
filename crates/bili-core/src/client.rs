@@ -568,14 +568,30 @@ impl BiliClient {
     }
 
     /// Search videos on Bilibili via WBI search API.
-    pub async fn search_videos(&self, keyword: &str, page: u32) -> Result<Vec<SearchResultItem>> {
+    pub async fn search_videos(
+        &self,
+        keyword: &str,
+        page: u32,
+        order: Option<&str>,
+        music_only: bool,
+    ) -> Result<Vec<SearchResultItem>> {
         let _ = self.ensure_guest_cookies().await;
         let (img_key, sub_key) = self.get_wbi_keys().await?;
+
+        let order_param = match order.unwrap_or("totalrank") {
+            "click" => "click",
+            "stow" => "stow",
+            "pubdate" => "pubdate",
+            _ => "totalrank",
+        };
+        let tids_param = if music_only { "3" } else { "0" };
 
         let query = wbi::sign_params(
             &[
                 ("search_type", "video".to_string()),
                 ("keyword", keyword.to_string()),
+                ("order", order_param.to_string()),
+                ("tids", tids_param.to_string()),
                 ("page", page.max(1).to_string()),
                 ("web_location", "1430654".to_string()),
             ],

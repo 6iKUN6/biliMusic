@@ -67,13 +67,75 @@ async fn parse_video(input: String, state: State<'_, AppState>) -> Result<VideoI
 async fn search_videos(
     keyword: String,
     page: Option<u32>,
+    order: Option<String>,
+    music_only: Option<bool>,
     state: State<'_, AppState>,
 ) -> Result<Vec<SearchResultItem>, String> {
-    state
+    let order_ref = order.as_deref();
+    let mut items = state
         .bili
-        .search_videos(&keyword, page.unwrap_or(1))
+        .search_videos(
+            &keyword,
+            page.unwrap_or(1),
+            order_ref,
+            music_only.unwrap_or(false),
+        )
         .await
-        .map_err(|e| e.to_string())
+        .map_err(|e| e.to_string())?;
+
+    // Zero-network local preference & music-signal reranking for default relevance mode
+    if matches!(order_ref, None | Some("totalrank")) && items.len() > 1 {
+        let fav_mids: std::collections::HashSet<u64> = state
+            .db
+            .list_favorite_artists()
+            .unwrap_or_default()
+            .into_iter()
+            .map(|a| a.mid)
+            .collect();
+        let playlist_authors: std::collections::HashSet<String> = state
+            .db
+            .list_playlists()
+            .unwrap_or_default()
+            .into_iter()
+            .flat_map(|p| p.tracks.into_iter().map(|t| t.author.to_lowercase()))
+            .collect();
+
+        const MUSIC_HINTS: &[&str] = &[
+            "mv", "官方", "完整版", "live", "纯音乐", "翻唱", "歌词", "hi-res", "无损", "现场",
+            "ost", "主题曲", "片尾曲", "插曲", "钢琴", "吉他", "合集", "音频",
+        ];
+
+        let mut scored: Vec<(i32, usize, SearchResultItem)> = items
+            .into_iter()
+            .enumerate()
+            .map(|(idx, item)| {
+                let mut score: i32 = -(idx as i32) * 2;
+                if item.author_mid > 0 && fav_mids.contains(&item.author_mid) {
+                    score += 50;
+                }
+                if playlist_authors.contains(&item.author.to_lowercase()) {
+                    score += 24;
+                }
+                let lower_title = item.title.to_lowercase();
+                if MUSIC_HINTS.iter().any(|h| lower_title.contains(h)) {
+                    score += 16;
+                }
+                if (90..=600).contains(&item.duration) {
+                    score += 10;
+                } else if item.duration > 0 && item.duration < 45 {
+                    score -= 30;
+                } else if item.duration > 3600 {
+                    score -= 14;
+                }
+                (score, idx, item)
+            })
+            .collect();
+
+        scored.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        items = scored.into_iter().map(|(_, _, item)| item).collect();
+    }
+
+    Ok(items)
 }
 
 #[tauri::command]

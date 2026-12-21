@@ -42,7 +42,7 @@ import {
   Tooltip,
   TrackListSkeleton,
 } from '@bili-music/ui';
-import { biliApi } from './lib/tauri';
+import { biliApi, type SearchOrder } from './lib/tauri';
 import { registerAndroidBackHandler } from './lib/nativeMedia';
 import { usePlayerStore } from './store/playerStore';
 import { PlayerBar } from './components/PlayerBar';
@@ -161,6 +161,8 @@ export function App() {
   const [queryInput, setQueryInput] = useState('');
   const [searching, setSearching] = useState(false);
   const [searchKeyword, setSearchKeyword] = useState('');
+  const [searchOrder, setSearchOrder] = useState<SearchOrder>('totalrank');
+  const [searchMusicOnly, setSearchMusicOnly] = useState(false);
   const [searchPage, setSearchPage] = useState(1);
   const [hasMoreSearch, setHasMoreSearch] = useState(false);
   const [loadingMoreSearch, setLoadingMoreSearch] = useState(false);
@@ -336,9 +338,15 @@ export function App() {
     };
   }, [view.type, activeFolderId]);
 
-  const executeSearch = async (rawInput: string) => {
+  const executeSearch = async (
+    rawInput: string,
+    override?: { order?: SearchOrder; musicOnly?: boolean },
+  ) => {
     const raw = rawInput.trim();
     if (!raw) return;
+
+    const nextOrder = override?.order ?? searchOrder;
+    const nextMusicOnly = override?.musicOnly ?? searchMusicOnly;
 
     setSearching(true);
     setLocalError(null);
@@ -352,7 +360,10 @@ export function App() {
         setParsedTracks(videoInfoToTracks(info));
         setView({ type: 'import' });
       } else {
-        const results = await biliApi.searchVideos(raw, 1);
+        const results = await biliApi.searchVideos(raw, 1, {
+          order: nextOrder,
+          musicOnly: nextMusicOnly,
+        });
         setSearchKeyword(raw);
         setSearchPage(1);
         setHasMoreSearch(results.length >= 15);
@@ -366,13 +377,26 @@ export function App() {
     }
   };
 
+  const handleChangeSearchFilter = (next: { order?: SearchOrder; musicOnly?: boolean }) => {
+    const nextOrder = next.order ?? searchOrder;
+    const nextMusicOnly = next.musicOnly ?? searchMusicOnly;
+    setSearchOrder(nextOrder);
+    setSearchMusicOnly(nextMusicOnly);
+    if (searchKeyword) {
+      void executeSearch(searchKeyword, { order: nextOrder, musicOnly: nextMusicOnly });
+    }
+  };
+
   const loadMoreSearchResults = async () => {
     if (!searchKeyword || loadingMoreSearch || !hasMoreSearch) return;
     setLoadingMoreSearch(true);
     setLocalError(null);
     const nextPage = searchPage + 1;
     try {
-      const more = await biliApi.searchVideos(searchKeyword, nextPage);
+      const more = await biliApi.searchVideos(searchKeyword, nextPage, {
+        order: searchOrder,
+        musicOnly: searchMusicOnly,
+      });
       if (more.length === 0) {
         setHasMoreSearch(false);
       } else {
@@ -750,6 +774,49 @@ export function App() {
                     >
                       返回每日推荐
                     </Button>
+                  </div>
+
+                  {/* Music Filter & Official Sort Bar (Zero Extra Requests) */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 px-1">
+                    <div className="flex items-center gap-1.5 overflow-x-auto">
+                      {(
+                        [
+                          { id: 'totalrank', label: '智能综合' },
+                          { id: 'click', label: '最多播放' },
+                          { id: 'stow', label: '最多收藏' },
+                          { id: 'pubdate', label: '最新发布' },
+                        ] as const
+                      ).map((opt) => {
+                        const active = searchOrder === opt.id;
+                        return (
+                          <button
+                            key={opt.id}
+                            type="button"
+                            onClick={() => handleChangeSearchFilter({ order: opt.id })}
+                            className={`shrink-0 rounded-full px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[var(--bm-brand)] text-white shadow-[var(--bm-shadow-brand)]'
+                                : 'bg-[var(--bm-bg-subtle)] text-[var(--bm-text-secondary)] hover:bg-[var(--bm-bg-hover)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleChangeSearchFilter({ musicOnly: !searchMusicOnly })
+                      }
+                      className={`shrink-0 rounded-full border px-3 py-1 text-xs font-medium transition-colors cursor-pointer ${
+                        searchMusicOnly
+                          ? 'border-[var(--bm-brand)] bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]'
+                          : 'border-[var(--bm-border)] bg-[var(--bm-bg-subtle)] text-[var(--bm-text-secondary)] hover:text-[var(--bm-text-primary)]'
+                      }`}
+                    >
+                      {searchMusicOnly ? '✓ 仅音乐区' : '仅音乐区'}
+                    </button>
                   </div>
 
                   <div className="hidden md:grid grid-cols-[40px_1fr_140px_64px] items-center gap-3 border-b border-[var(--bm-border)] px-3 pb-2 text-[11px] font-medium text-[var(--bm-text-muted)]">
