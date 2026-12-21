@@ -183,7 +183,7 @@ export function PlayerBar() {
     });
 
     navigator.mediaSession.setActionHandler('play', () => {
-      void audioRef.current?.play();
+      void audioRef.current?.play().catch(() => {});
     });
     navigator.mediaSession.setActionHandler('pause', () => {
       audioRef.current?.pause();
@@ -200,7 +200,14 @@ export function PlayerBar() {
     const audio = audioRef.current;
     if (!audio || !streamUrl) return;
     if (audio.paused) {
-      void audio.play();
+      void audio.play().catch((err: unknown) => {
+        setIsPlaying(false);
+        const msg = err instanceof Error ? err.message : String(err);
+        void biliApi
+          .appendDiagnosticLog('ERROR', 'audio-toggle-play', `${msg} | url=${streamUrl}`)
+          .catch(() => {});
+        setError(`音频播放失败：${msg || '请重试或切换其他曲目'}`);
+      });
     } else {
       audio.pause();
     }
@@ -211,7 +218,7 @@ export function PlayerBar() {
     if (playMode === 'single' && audio) {
       skippedRef.current.clear();
       audio.currentTime = 0;
-      void audio.play();
+      void audio.play().catch(() => {});
       return;
     }
     void nextTrack();
@@ -285,6 +292,13 @@ export function PlayerBar() {
           : mediaErr?.code === 4
             ? '音频流不可用或该视频暂不支持游客播放'
             : '音频加载出错';
+    void biliApi
+      .appendDiagnosticLog(
+        'ERROR',
+        'audio-element',
+        `code=${mediaErr?.code ?? 0} msg=${mediaErr?.message ?? ''} url=${streamUrl}`
+      )
+      .catch(() => {});
     setError(`${currentTrack ? `《${currentTrack.title}》` : ''}${reason}`);
   };
 
@@ -619,7 +633,7 @@ export function PlayerBar() {
 
       {/* Mobile Floating Glass Mini Player (< md, shown only when a track is loaded) */}
       {currentTrack && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom,0px)+76px)] z-30 flex justify-center px-4 md:hidden">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(max(16px,env(safe-area-inset-bottom,0px)+12px)+68px)] z-30 flex justify-center px-4 md:hidden">
           <div className="pointer-events-auto relative flex h-14 w-full max-w-md items-center justify-between gap-2.5 overflow-hidden rounded-2xl border border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] px-2.5 shadow-[var(--bm-shadow-float)] backdrop-blur-2xl">
             <div
               onClick={() => setExpanded(true)}

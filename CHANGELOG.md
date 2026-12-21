@@ -2,6 +2,14 @@
 
 All notable changes to **BiliMusic** will be documented in this file.
 
+## [0.1.2] - 2026-12-21
+
+### Fixed
+- **Android Release Audio Playback**: Fixed `AndroidManifest.xml` cleartext placeholder (`usesCleartextTraffic="${usesCleartextTraffic}"`) and added `network_security_config.xml` so Android release APKs can stream from the local `127.0.0.1` AudioProxy without `NotSupportedError`.
+- **Android Adaptive App Icon**: Generated a 62% safe-zone padded brand icon (`logo-android-adaptive.png`) so the winking TV logo has balanced margins on all Android launcher shapes.
+- **Mobile Bottom Safe Area & Scroll Clearance**: Replaced `h-full` with `min-h-full` and increased bottom safe-area scroll padding so bottom content is never obscured by the floating dock or mini-player.
+- **WebView Clipboard Copy**: Added `execCommand('copy')` fallback so "Copy Diagnostic Log" and Homebrew copy buttons work reliably in WKWebView / WebView2 / Android WebView.
+
 ## [0.1.1] - 2026-12-21
 
 ### Added

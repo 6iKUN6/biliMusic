@@ -568,11 +568,11 @@ export function App() {
             </div>
           )}
 
-          {/* View Body (extra bottom padding on mobile so content scrolls cleanly behind floating glass dock) */}
-          <div className="flex-1 overflow-y-auto px-4 pt-3 pb-40 md:px-6 md:py-6">
+          {/* View Body (extra bottom padding on mobile so content scrolls cleanly past floating glass dock & mini player) */}
+          <div className="flex-1 overflow-y-auto px-4 pt-3 md:px-6 md:py-6">
             <div
               key={view.type === 'playlist' ? `playlist_${view.playlistId}` : view.type}
-              className="bm-view-enter h-full"
+              className="bm-view-enter min-h-full pb-[calc(188px+env(safe-area-inset-bottom,0px))] md:pb-6"
             >
             {/* 1. Search & Daily Music Recommendations View */}
             {view.type === 'search' &&
@@ -1243,7 +1243,7 @@ export function App() {
       <PlayerBar />
 
       {/* Mobile Floating Translucent Liquid-Glass 3-Tab Pill Dock (< md) */}
-      <div className="pointer-events-none fixed inset-x-0 bottom-[max(12px,env(safe-area-inset-bottom,0px))] z-30 flex justify-center px-6 md:hidden">
+      <div className="pointer-events-none fixed inset-x-0 bottom-[max(16px,calc(env(safe-area-inset-bottom,0px)+12px))] z-30 flex justify-center px-6 md:hidden">
         <nav
           aria-label="Primary Mobile Navigation"
           className="pointer-events-auto relative grid w-full max-w-[276px] grid-cols-3 rounded-full border border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] p-1.5 shadow-[var(--bm-shadow-float)] backdrop-blur-2xl"
