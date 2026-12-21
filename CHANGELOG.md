@@ -2,6 +2,22 @@
 
 All notable changes to **BiliMusic** will be documented in this file.
 
+## [0.1.7] - 2026-12-21
+
+### Added
+- **Mobile One-Tap Bilibili App Login**: Added a one-tap button on mobile to open the Bilibili App directly to the QR login authorization page (with automatic browser fallback).
+- **Mobile Inertial Swipe Gestures & Android Back Stack**: Added pull-down dismiss on the fullscreen vinyl player, swipe-right dismiss on the queue drawer, left-edge swipe back on artist pages, and full Android back-button / gesture navigation stack handling.
+- **Music Search Filter & Zero-Network Preference Reranking**: Added Music-only (`tids=3`) filter, official sort modes (综合 / 最多播放 / 最多收藏 / 最新发布), and local preference/music-signal reranking.
+- **Dedicated `web-updates` Hotfix Branch**: Moved frontend hot-update hosting to an orphan `web-updates` branch so GitHub Releases stays clean with full multi-platform installers only.
+
+### Fixed
+- **Android Media Notification Progress & Cover Art**: Synced album cover Bitmap, track duration, real-time playback position, and interactive notification seekbar support in `BiliMusicMediaService`.
+- **Drawer & Modal Mobile Safe Height**: Upgraded `Sheet` and `Modal` to `100dvh` with top/bottom safe-area spacing.
+- **Vinyl Player UX Polish**: Raised danmaku z-index above the vinyl disc, collapsed track trim controls into a compact scissors button + modal, and cached/debounced related recommendations so sampling tracks keeps the list stable.
+
+### Changed
+- **Monorepo Restructure**: Renamed `apps/desktop` to `apps/bilimusic` (`@bili-music/app`) and extracted Android native extensions to `native/android/`.
+
 ## [0.1.6] - 2026-12-21
 
 ### Added
