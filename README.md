@@ -25,10 +25,11 @@
 ### macOS 推荐：Homebrew 一键安装（免弹窗）
 
 ```bash
-brew install --cask 6iKUN6/tap/bilimusic
+brew tap 6iKUN6/tap
+brew install --cask --no-quarantine 6iKUN6/tap/bilimusic
 ```
 
-> 自动区分 Apple Silicon (M 系列) 与 Intel 芯片，安装完成后自动处理未签名隔离属性，直接打开无弹窗。后续升级只需运行 `brew upgrade --cask bilimusic`。
+> 自动区分 Apple Silicon (M 系列) 与 Intel 芯片，安装后直接打开无弹窗。若新版 Homebrew 提示未信任第三方 tap，先执行 `brew trust 6ikun6/tap` 即可。后续升级运行 `brew upgrade --cask --no-quarantine bilimusic`。
 
 ### 各平台安装包下载
 
