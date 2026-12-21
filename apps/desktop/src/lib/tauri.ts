@@ -5,6 +5,7 @@ import type {
   AudioStreamInfo,
   CacheStats,
   DanmakuItem,
+  DiagnosticEntry,
   FavFolder,
   FavMediaItem,
   Playlist,
@@ -112,6 +113,7 @@ export const biliApi = {
   appendDiagnosticLog: (level: string, source: string, message: string) =>
     invoke<void>('append_diagnostic_log', { level, source, message }),
   getDiagnosticReport: () => invoke<string>('get_diagnostic_report'),
+  listDiagnosticLogs: () => invoke<DiagnosticEntry[]>('list_diagnostic_logs'),
   clearDiagnosticLogs: () => invoke<void>('clear_diagnostic_logs'),
   setMiniMode: (enabled: boolean) => invoke<boolean>('set_mini_mode', { enabled }),
   setMiniAlwaysOnTop: (enabled: boolean) =>

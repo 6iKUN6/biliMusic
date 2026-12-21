@@ -542,6 +542,11 @@ fn get_diagnostic_report(state: State<'_, AppState>) -> String {
 }
 
 #[tauri::command]
+fn list_diagnostic_logs(state: State<'_, AppState>) -> Vec<diagnostics::DiagnosticEntry> {
+    diagnostics::list_entries(&state.data_dir)
+}
+
+#[tauri::command]
 fn clear_diagnostic_logs(state: State<'_, AppState>) -> Result<(), String> {
     diagnostics::clear_logs(&state.data_dir).map_err(|e| e.to_string())
 }
@@ -978,6 +983,7 @@ pub fn run() {
             rollback_web_update,
             append_diagnostic_log,
             get_diagnostic_report,
+            list_diagnostic_logs,
             clear_diagnostic_logs,
             set_mini_mode,
             set_mini_always_on_top,

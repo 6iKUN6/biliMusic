@@ -1,9 +1,8 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import {
   Bug,
-  Check,
   ChevronRight,
-  Copy,
+  Code2,
   DownloadCloud,
   ExternalLink,
   HardDrive,
@@ -27,7 +26,6 @@ import {
 } from '@bili-music/shared';
 import { Avatar, Switch } from '@bili-music/ui';
 import { biliApi } from '../lib/tauri';
-import { copyToClipboard } from '../lib/clipboard';
 import {
   applyThemeMode,
   getStoredThemeMode,
@@ -37,6 +35,7 @@ import {
 } from '../lib/theme';
 import { usePlayerStore } from '../store/playerStore';
 import { BrandLogo, type BrandLogoVariant } from './BrandLogo';
+import { DiagnosticsModal } from './DiagnosticsModal';
 
 const GITHUB_REPO_URL = 'https://github.com/6iKUN6/biliMusic';
 
@@ -78,7 +77,38 @@ export function SettingsView({
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [updateStatusMsg, setUpdateStatusMsg] = useState<string | null>(null);
   const [rollingBack, setRollingBack] = useState(false);
-  const [diagCopyState, setDiagCopyState] = useState<'idle' | 'copied' | 'error'>('idle');
+  const [developerMode, setDeveloperMode] = useState(false);
+  const [diagModalOpen, setDiagModalOpen] = useState(false);
+  const [diagCount, setDiagCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    void biliApi
+      .getSetting('developer_mode')
+      .then((v) => {
+        const enabled = v === 'true';
+        setDeveloperMode(enabled);
+        if (enabled) {
+          void biliApi
+            .listDiagnosticLogs()
+            .then((list) => setDiagCount(list.length))
+            .catch(() => {});
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleToggleDeveloperMode = async (enabled: boolean) => {
+    setDeveloperMode(enabled);
+    try {
+      await biliApi.setSetting('developer_mode', enabled ? 'true' : 'false');
+      if (enabled) {
+        const list = await biliApi.listDiagnosticLogs();
+        setDiagCount(list.length);
+      }
+    } catch {
+      // ignore
+    }
+  };
 
   useEffect(() => {
     return subscribeThemeChange((mode) => {
@@ -353,38 +383,29 @@ export function SettingsView({
           />
         )}
         <SettingsItem
-          icon={<Bug className="h-4 w-4" strokeWidth={2} />}
-          title="复制本地诊断日志"
-          subtitle={
-            diagCopyState === 'copied'
-              ? '已复制到剪贴板，可直接粘贴到 GitHub Issues'
-              : diagCopyState === 'error'
-                ? '复制失败，请稍后重试'
-                : '遇到闪退或异常时可复制堆栈日志并前往 GitHub Issues 反馈（纯本地存储）'
-          }
-          onClick={async () => {
-            try {
-              const report = await biliApi.getDiagnosticReport();
-              const ok = await copyToClipboard(report);
-              setDiagCopyState(ok ? 'copied' : 'error');
-            } catch {
-              setDiagCopyState('error');
-            }
-            window.setTimeout(() => setDiagCopyState('idle'), 2600);
-          }}
+          icon={<Code2 className="h-4 w-4" strokeWidth={2} />}
+          title="开发者模式"
+          subtitle="开启后可查看本地诊断日志、逐条复制堆栈与清理记录"
           right={
-            diagCopyState === 'copied' ? (
-              <span className="inline-flex items-center gap-1 text-xs font-medium text-emerald-500">
-                <Check className="h-3.5 w-3.5" />
-                已复制
-              </span>
-            ) : diagCopyState === 'error' ? (
-              <span className="text-xs font-medium text-[var(--bm-danger)]">失败</span>
-            ) : (
-              <Copy className="h-4 w-4 text-[var(--bm-text-muted)]" />
-            )
+            <Switch
+              checked={developerMode}
+              onCheckedChange={(v) => void handleToggleDeveloperMode(v)}
+            />
           }
         />
+        {developerMode && (
+          <SettingsItem
+            icon={<Bug className="h-4 w-4" strokeWidth={2} />}
+            title="诊断日志列表"
+            subtitle={
+              diagCount !== null
+                ? `已记录 ${diagCount} 条本地异常日志 · 支持逐条查看与单独复制`
+                : '查看本地异常与崩溃日志，支持逐条复制与清空'
+            }
+            onClick={() => setDiagModalOpen(true)}
+            right={<ChevronRight className="h-4 w-4 text-[var(--bm-text-muted)]" />}
+          />
+        )}
         <SettingsItem
           icon={<Star className="h-4 w-4 fill-current" strokeWidth={1.8} />}
           title="开源项目地址 · GitHub"
@@ -395,9 +416,16 @@ export function SettingsView({
       </SettingsGroup>
 
       <p className="px-2 text-center text-[11px] text-[var(--bm-text-muted)]">
-        BiliMusic v{versionInfo?.webVersion ?? '0.1.0'}
+        BiliMusic v{versionInfo?.webVersion ?? '0.1.3'}
         {versionInfo?.isHotUpdated ? ' · 热更新' : ''}
       </p>
+
+      <DiagnosticsModal
+        open={diagModalOpen}
+        onClose={() => setDiagModalOpen(false)}
+        versionInfo={versionInfo}
+        onLogsChanged={(count) => setDiagCount(count)}
+      />
     </div>
   );
 }

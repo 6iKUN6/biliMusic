@@ -146,6 +146,17 @@ export interface UpdateCheckResult {
   webBundleSize?: number | null;
 }
 
+export interface DiagnosticEntry {
+  id: string;
+  timestamp: number;
+  level: string;
+  source: string;
+  message: string;
+  nativeVersion: string;
+  os: string;
+  arch: string;
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];
