@@ -132,11 +132,15 @@ export function App() {
     }, 1200);
 
     const timer = window.setTimeout(() => {
-      void biliApi
-        .checkForUpdate()
-        .then((res) => {
+      // Skip automatic startup popup in local dev mode (manual check in Settings still works)
+      if (import.meta.env.DEV) return;
+      void Promise.all([
+        biliApi.checkForUpdate(),
+        biliApi.getSetting('ignored_update_version').catch(() => null),
+      ])
+        .then(([res, ignoredVersion]) => {
           setAvailableUpdate(res);
-          if (res.hasUpdate) {
+          if (res.hasUpdate && ignoredVersion !== res.latestVersion) {
             setUpdateModalOpen(true);
           }
         })
@@ -1440,6 +1444,9 @@ export function App() {
       <UpdateModal
         open={updateModalOpen}
         onClose={() => setUpdateModalOpen(false)}
+        onSkipVersion={(ver) => {
+          void biliApi.setSetting('ignored_update_version', ver).catch(() => {});
+        }}
         update={availableUpdate}
         platform={versionInfo?.platform ?? (isMacDesktop() ? 'macos' : 'unknown')}
       />

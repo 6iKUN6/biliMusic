@@ -8,13 +8,20 @@ import { copyToClipboard } from '../lib/clipboard';
 interface UpdateModalProps {
   open: boolean;
   onClose: () => void;
+  onSkipVersion?: (version: string) => void;
   update: UpdateCheckResult | null;
   platform: string;
 }
 
 const BREW_UPGRADE_CMD = 'brew upgrade --cask --no-quarantine bilimusic';
 
-export function UpdateModal({ open, onClose, update, platform }: UpdateModalProps) {
+export function UpdateModal({
+  open,
+  onClose,
+  onSkipVersion,
+  update,
+  platform,
+}: UpdateModalProps) {
   const [installing, setInstalling] = useState(false);
   const [installError, setInstallError] = useState<string | null>(null);
   const [copiedBrew, setCopiedBrew] = useState(false);
@@ -121,42 +128,59 @@ export function UpdateModal({ open, onClose, update, platform }: UpdateModalProp
         )}
 
         {/* Actions */}
-        <div className="flex items-center justify-end gap-2 pt-1">
-          <Button variant="ghost" size="sm" onClick={onClose} disabled={installing}>
-            稍后再说
-          </Button>
-          {isWebHotUpdate ? (
-            <Button
-              variant="primary"
-              size="sm"
-              onClick={() => void handleHotUpdate()}
+        <div className="flex items-center justify-between gap-2 pt-1">
+          {onSkipVersion ? (
+            <button
+              type="button"
               disabled={installing}
-            >
-              {installing ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  正在下载并校验...
-                </>
-              ) : (
-                <>
-                  <Download className="h-3.5 w-3.5" />
-                  立即热更新
-                </>
-              )}
-            </Button>
-          ) : (
-            <Button
-              variant="primary"
-              size="sm"
               onClick={() => {
-                void biliApi.openExternalUrl(update.releaseUrl);
+                onSkipVersion(update.latestVersion);
                 onClose();
               }}
+              className="text-xs text-[var(--bm-text-muted)] transition-colors hover:text-[var(--bm-text-primary)] disabled:opacity-40 cursor-pointer"
             >
-              <ExternalLink className="h-3.5 w-3.5" />
-              前往 Releases 下载
-            </Button>
+              跳过此版本（不再提示）
+            </button>
+          ) : (
+            <span />
           )}
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={onClose} disabled={installing}>
+              稍后再说
+            </Button>
+            {isWebHotUpdate ? (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => void handleHotUpdate()}
+                disabled={installing}
+              >
+                {installing ? (
+                  <>
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    正在下载并校验...
+                  </>
+                ) : (
+                  <>
+                    <Download className="h-3.5 w-3.5" />
+                    立即热更新
+                  </>
+                )}
+              </Button>
+            ) : (
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => {
+                  void biliApi.openExternalUrl(update.releaseUrl);
+                  onClose();
+                }}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                前往 Releases 下载
+              </Button>
+            )}
+          </div>
         </div>
       </div>
     </Modal>
