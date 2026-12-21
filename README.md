@@ -10,12 +10,34 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/6iKUN6/biliMusic/releases"><img src="https://img.shields.io/github/v/release/6iKUN6/biliMusic?include_prereleases&color=fb7299&label=Download" alt="Download Latest Release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-fb7299.svg" alt="MIT License" /></a>
   <img src="https://img.shields.io/badge/platform-macOS%20%7C%20iOS%20%7C%20Android-fb7299.svg" alt="Platforms" />
   <img src="https://img.shields.io/badge/stack-Tauri%20v2%20%2B%20React%20%2B%20Rust-18191c.svg" alt="Tech Stack" />
 </p>
 
 > **声明**：本项目为**非官方第三方开源项目**，与哔哩哔哩（Bilibili）官方无任何隶属或合作关系，仅用于个人学习与技术交流。
+
+---
+
+## ⬇️ 下载安装
+
+| 平台 | 获取方式 | 说明 |
+| :--- | :--- | :--- |
+| **macOS** (Apple Silicon / Intel) | [前往 Releases 下载 `.dmg`](https://github.com/6iKUN6/biliMusic/releases) | 拖入 Applications 即可；若首次打开提示「无法验证开发者 / 已损坏」，在终端执行下方解除隔离命令 |
+| **Android** (ARM64) | [前往 Releases 下载 `.apk`](https://github.com/6iKUN6/biliMusic/releases) | 下载后直接安装（需允许安装未知来源应用） |
+| **iOS** (iPhone / iPad) | 源码编译 / 侧载自签 | 受苹果签名限制暂不提供免签包，可用 Mac + Xcode 执行 `pnpm mobile:setup && pnpm tauri:ios:open` 自签安装 |
+
+<details>
+<summary>macOS 首次打开提示「已损坏」或「无法验证开发者」解决方法</summary>
+
+由于个人开源项目暂未购买 Apple 开发者公证，请将 `BiliMusic.app` 拖入「应用程序」后在终端执行：
+
+```bash
+xattr -cr /Applications/BiliMusic.app
+```
+
+</details>
 
 ---
 
