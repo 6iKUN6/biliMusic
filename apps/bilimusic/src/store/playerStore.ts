@@ -12,6 +12,8 @@ import {
 import { biliApi } from '../lib/tauri';
 
 let latestPlayRequestSeq = 0;
+let relatedDebounceTimer: number | null = null;
+const relatedCache = new Map<string, Track[]>();
 
 interface PlayerStore {
   // Queue & Playback
@@ -58,7 +60,7 @@ interface PlayerStore {
   clearCurrentTrackTrim: () => Promise<void>;
   setQueueSheetOpen: (open: boolean) => void;
   setPlayerExpanded: (expanded: boolean) => void;
-  refreshRelatedForCurrent: () => Promise<void>;
+  refreshRelatedForCurrent: (force?: boolean) => Promise<void>;
 
   // Playlist actions
   loadPlaylists: () => Promise<void>;
@@ -72,11 +74,15 @@ interface PlayerStore {
   syncFavoriteArtistProfile: (artist: Artist) => Promise<void>;
 
   // Queue & play actions
-  addTracks: (tracks: Track[], playFirst?: boolean) => Promise<void>;
+  addTracks: (
+    tracks: Track[],
+    playFirst?: boolean,
+    options?: { preserveRelated?: boolean },
+  ) => Promise<void>;
   playNext: (track: Track) => void;
   playVideoByBvid: (bvid: string) => Promise<void>;
   addVideoToPlaylistByBvid: (playlistId: string, bvid: string) => Promise<void>;
-  playTrackAt: (index: number) => Promise<void>;
+  playTrackAt: (index: number, options?: { preserveRelated?: boolean }) => Promise<void>;
   removeTrackAt: (index: number) => void;
   clearQueue: () => void;
   setIsPlaying: (playing: boolean) => void;
@@ -225,7 +231,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   setQueueSheetOpen: (queueSheetOpen) => set({ queueSheetOpen }),
   setPlayerExpanded: (playerExpanded) => set({ playerExpanded }),
 
-  refreshRelatedForCurrent: async () => {
+  refreshRelatedForCurrent: async (force = false) => {
     const { queue, currentIndex } = get();
     const track = currentIndex >= 0 ? queue[currentIndex] : null;
     if (!track) {
@@ -233,9 +239,15 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       return;
     }
 
+    if (!force && relatedCache.has(track.bvid)) {
+      set({ relatedTracks: relatedCache.get(track.bvid) ?? [], loadingRelated: false });
+      return;
+    }
+
     set({ loadingRelated: true });
     try {
       const items = await biliApi.getRelatedTracks(track.bvid);
+      relatedCache.set(track.bvid, items);
       // Only commit if still on the same track
       const latest = get();
       if (latest.queue[latest.currentIndex]?.bvid === track.bvid) {
@@ -321,7 +333,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     }
   },
 
-  addTracks: async (tracks, playFirst = false) => {
+  addTracks: async (tracks, playFirst = false, options) => {
     if (tracks.length === 0) return;
     const { queue } = get();
     const existingIds = new Set(queue.map((t) => t.id));
@@ -333,7 +345,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     if (playFirst) {
       const targetIdx = nextQueue.findIndex((t) => t.id === tracks[0].id);
       if (targetIdx >= 0) {
-        await get().playTrackAt(targetIdx);
+        await get().playTrackAt(targetIdx, options);
       }
     }
   },
@@ -380,12 +392,16 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     }
   },
 
-  playTrackAt: async (index) => {
+  playTrackAt: async (index, options) => {
     const { queue, user, syncBiliHistory, playedBvids } = get();
     const track = queue[index];
     if (!track) return;
 
     const requestSeq = ++latestPlayRequestSeq;
+    if (relatedDebounceTimer !== null) {
+      window.clearTimeout(relatedDebounceTimer);
+      relatedDebounceTimer = null;
+    }
 
     const nextPlayed = playedBvids.includes(track.bvid)
       ? playedBvids
@@ -423,7 +439,16 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       if (upcoming) {
         void biliApi.prefetchAudio(upcoming.bvid, upcoming.cid).catch(() => {});
       }
-      void get().refreshRelatedForCurrent();
+      if (!options?.preserveRelated) {
+        if (relatedCache.has(track.bvid)) {
+          set({ relatedTracks: relatedCache.get(track.bvid) ?? [], loadingRelated: false });
+        } else {
+          relatedDebounceTimer = window.setTimeout(() => {
+            relatedDebounceTimer = null;
+            void get().refreshRelatedForCurrent(false);
+          }, 400);
+        }
+      }
       void Promise.all([
         biliApi.getSkipSegments(track.bvid, track.cid).catch(() => []),
         biliApi.getTrackTrim(track.id).catch(() => null),

@@ -12,6 +12,7 @@ import {
   Pin,
   PinOff,
   Play,
+  RefreshCw,
   Repeat,
   Repeat1,
   Scissors,
@@ -85,6 +86,7 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
     skipSegments,
     currentTrim,
     relatedTracks,
+    loadingRelated,
     error,
     setQueueSheetOpen,
     setPlayerExpanded: setExpanded,
@@ -93,6 +95,7 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
     setVolume,
     setCurrentTrackTrim,
     clearCurrentTrackTrim,
+    refreshRelatedForCurrent,
     addTracks,
     nextTrack,
     prevTrack,
@@ -494,8 +497,7 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
   const progressPercent =
     effectiveDuration > 0 ? Math.min(100, (displayTime / effectiveDuration) * 100) : 0;
 
-  const queuedBvids = new Set(queue.map((t) => t.bvid));
-  const recommended = relatedTracks.filter((t) => !queuedBvids.has(t.bvid)).slice(0, 6);
+  const recommended = relatedTracks.slice(0, 6);
 
   const audioElement = (
     <audio
@@ -1039,33 +1041,57 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
             {/* Right / Bottom: Bilibili Related Recommendations */}
             {recommended.length > 0 && (
               <div className="w-full max-w-sm space-y-3 rounded-2xl border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/80 p-4 backdrop-blur-md">
-                <div className="flex items-center gap-1.5 text-xs font-semibold text-[var(--bm-text-secondary)]">
-                  <Sparkles className="h-3.5 w-3.5 text-[var(--bm-brand)]" />
-                  <span>B站相似推荐</span>
+                <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--bm-text-secondary)]">
+                  <span className="flex items-center gap-1.5">
+                    <Sparkles className="h-3.5 w-3.5 text-[var(--bm-brand)]" />
+                    <span>B站相似推荐</span>
+                  </span>
+                  <button
+                    type="button"
+                    disabled={loadingRelated}
+                    onClick={() => void refreshRelatedForCurrent(true)}
+                    className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-[var(--bm-text-muted)] transition-colors hover:bg-[var(--bm-bg-hover)] hover:text-[var(--bm-brand)] disabled:opacity-50 cursor-pointer"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${loadingRelated ? 'animate-spin' : ''}`} />
+                    <span>换一批</span>
+                  </button>
                 </div>
                 <div className="space-y-1">
-                  {recommended.map((item) => (
-                    <div
-                      key={item.id}
-                      onClick={() => void addTracks([item], true)}
-                      className="flex items-center justify-between gap-2.5 rounded-xl px-2 py-1.5 transition-colors hover:bg-[var(--bm-bg-hover)] cursor-pointer"
-                    >
-                      <div className="flex min-w-0 items-center gap-2.5">
-                        <CoverArt src={item.cover} alt={item.title} size="sm" />
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-medium text-[var(--bm-text-primary)]">
-                            {item.title}
-                          </p>
-                          <p className="truncate text-[11px] text-[var(--bm-text-muted)]">
-                            {item.author}
-                          </p>
+                  {recommended.map((item) => {
+                    const isCurrent = currentTrack?.bvid === item.bvid;
+                    return (
+                      <div
+                        key={item.id}
+                        onClick={() => void addTracks([item], true, { preserveRelated: true })}
+                        className={`flex items-center justify-between gap-2.5 rounded-xl px-2 py-1.5 transition-colors cursor-pointer ${
+                          isCurrent
+                            ? 'bg-[var(--bm-brand-soft)]'
+                            : 'hover:bg-[var(--bm-bg-hover)]'
+                        }`}
+                      >
+                        <div className="flex min-w-0 items-center gap-2.5">
+                          <CoverArt src={item.cover} alt={item.title} size="sm" />
+                          <div className="min-w-0">
+                            <p
+                              className={`truncate text-xs font-medium ${
+                                isCurrent
+                                  ? 'text-[var(--bm-brand)]'
+                                  : 'text-[var(--bm-text-primary)]'
+                              }`}
+                            >
+                              {item.title}
+                            </p>
+                            <p className="truncate text-[11px] text-[var(--bm-text-muted)]">
+                              {item.author}
+                            </p>
+                          </div>
                         </div>
+                        <span className="shrink-0 text-[11px] tabular-nums text-[var(--bm-text-muted)]">
+                          {isCurrent ? '播放中' : formatDuration(item.duration)}
+                        </span>
                       </div>
-                      <span className="shrink-0 text-[11px] tabular-nums text-[var(--bm-text-muted)]">
-                        {formatDuration(item.duration)}
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               </div>
             )}
