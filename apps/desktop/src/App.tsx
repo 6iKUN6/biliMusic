@@ -418,26 +418,37 @@ export function App() {
                 </Tooltip>
               </div>
 
-              {playlists.map((pl) => (
-                <SidebarNavButton
-                  key={pl.id}
-                  active={view.type === 'playlist' && view.playlistId === pl.id}
-                  icon={
-                    pl.id === 'favorites' ? (
-                      <Heart className="h-4 w-4" strokeWidth={1.9} />
-                    ) : (
-                      <ListMusic className="h-4 w-4" strokeWidth={1.9} />
-                    )
-                  }
-                  label={pl.name}
-                  badge={
-                    <span className="text-[11px] tabular-nums opacity-65">
-                      {pl.tracks.length}
-                    </span>
-                  }
-                  onClick={() => setView({ type: 'playlist', playlistId: pl.id })}
-                />
-              ))}
+              {playlists.length === 0 ? (
+                <button
+                  type="button"
+                  onClick={() => setCreatePlaylistOpen(true)}
+                  className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-left text-xs text-[var(--bm-text-muted)] transition-colors hover:bg-[var(--bm-bg-hover)] hover:text-[var(--bm-text-primary)] cursor-pointer"
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0" />
+                  <span>暂无歌单，点击新建</span>
+                </button>
+              ) : (
+                playlists.map((pl) => (
+                  <SidebarNavButton
+                    key={pl.id}
+                    active={view.type === 'playlist' && view.playlistId === pl.id}
+                    icon={
+                      pl.id === 'favorites' ? (
+                        <Heart className="h-4 w-4" strokeWidth={1.9} />
+                      ) : (
+                        <ListMusic className="h-4 w-4" strokeWidth={1.9} />
+                      )
+                    }
+                    label={pl.name}
+                    badge={
+                      <span className="text-[11px] tabular-nums opacity-65">
+                        {pl.tracks.length}
+                      </span>
+                    }
+                    onClick={() => setView({ type: 'playlist', playlistId: pl.id })}
+                  />
+                ))
+              )}
             </nav>
           </div>
 
@@ -1120,8 +1131,25 @@ export function App() {
               ))}
 
             {/* 4. Local SQLite Playlist View */}
-            {view.type === 'playlist' && activePlaylist && (
-              <div className="space-y-5">
+            {view.type === 'playlist' &&
+              (!activePlaylist ? (
+                <div className="flex min-h-[50vh] items-center justify-center">
+                  <EmptyState
+                    icon={<ListMusic className="h-6 w-6" strokeWidth={1.8} />}
+                    title="还没有本地歌单"
+                    description="新建一个本地歌单，或在每日推荐、搜索结果中收藏喜欢的音乐。"
+                    action={
+                      <Button
+                        icon={<Plus className="h-4 w-4" />}
+                        onClick={() => setCreatePlaylistOpen(true)}
+                      >
+                        新建本地歌单
+                      </Button>
+                    }
+                  />
+                </div>
+              ) : (
+                <div className="space-y-5">
                 {/* Mobile Playlist Selector Pills */}
                 <div className="flex md:hidden items-center gap-2 overflow-x-auto pb-1">
                   {playlists.map((pl) => {
@@ -1198,6 +1226,15 @@ export function App() {
                     icon={<Music2 className="h-6 w-6" strokeWidth={1.8} />}
                     title="歌单还是空的"
                     description="在搜索结果、B站收藏夹或链接解析列表里收藏喜欢的曲目到这里吧。"
+                    action={
+                      <Button
+                        variant="soft"
+                        size="sm"
+                        onClick={() => setView({ type: 'search' })}
+                      >
+                        去发现好音乐
+                      </Button>
+                    }
                   />
                 ) : (
                   <div className="space-y-0.5">
@@ -1249,7 +1286,7 @@ export function App() {
                   </div>
                 )}
               </div>
-            )}
+              ))}
 
             {/* 5. Favorite Music Artists View */}
             {view.type === 'artists' &&
