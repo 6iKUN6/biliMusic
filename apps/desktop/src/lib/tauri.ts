@@ -113,4 +113,9 @@ export const biliApi = {
     invoke<void>('append_diagnostic_log', { level, source, message }),
   getDiagnosticReport: () => invoke<string>('get_diagnostic_report'),
   clearDiagnosticLogs: () => invoke<void>('clear_diagnostic_logs'),
+  setMiniMode: (enabled: boolean) => invoke<boolean>('set_mini_mode', { enabled }),
+  setMiniAlwaysOnTop: (enabled: boolean) =>
+    invoke<boolean>('set_mini_always_on_top', { enabled }),
+  syncTrayPlaybackState: (title: string | null, author: string | null, isPlaying: boolean) =>
+    invoke<void>('sync_tray_playback_state', { title, author, isPlaying }),
 };

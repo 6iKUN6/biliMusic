@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import {
   Disc3,
   FolderHeart,
@@ -54,7 +55,7 @@ import { SettingsView } from './components/SettingsView';
 import { ArtistView } from './components/ArtistView';
 import { SearchBox } from './components/SearchBox';
 import { UpdateModal } from './components/UpdateModal';
-import { isMacDesktop, WindowControls } from './components/WindowControls';
+import { isDesktopTauri, isMacDesktop, WindowControls } from './components/WindowControls';
 
 type NavView =
   | { type: 'search' }
@@ -93,6 +94,30 @@ export function App() {
   const [versionInfo, setVersionInfo] = useState<AppVersionInfo | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [miniMode, setMiniMode] = useState(false);
+
+  useEffect(() => {
+    let unlisten: (() => void) | undefined;
+    void listen<boolean>('mini-mode-changed', (event) => {
+      setMiniMode(Boolean(event.payload));
+    })
+      .then((fn) => {
+        unlisten = fn;
+      })
+      .catch(() => {});
+    return () => {
+      unlisten?.();
+    };
+  }, []);
+
+  const handleToggleMiniMode = async () => {
+    try {
+      const next = await biliApi.setMiniMode(!miniMode);
+      setMiniMode(next);
+    } catch {
+      // ignore on non-desktop targets
+    }
+  };
 
   useEffect(() => {
     void biliApi
@@ -273,7 +298,7 @@ export function App() {
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[var(--bm-bg-app)]">
-      <div className="flex flex-1 min-h-0">
+      <div className={miniMode ? 'hidden' : 'flex flex-1 min-h-0'}>
         {/* Desktop Sidebar (>= md) */}
         <aside className="hidden md:flex w-[236px] shrink-0 flex-col border-r border-[var(--bm-border)] bg-[var(--bm-bg-sidebar)]">
           {/* Top Drag Safe Area: h-11 for macOS traffic lights, compact h-4 on Windows/Linux */}
@@ -1239,10 +1264,14 @@ export function App() {
         </main>
       </div>
 
-      {/* Bottom Player Bar (Responsive: Mini bar on Mobile, 3-col bar on Desktop) */}
-      <PlayerBar />
+      {/* Bottom Player Bar (or full-bleed draggable Mini Floating Player when miniMode is active) */}
+      <PlayerBar
+        miniMode={miniMode}
+        onToggleMiniMode={isDesktopTauri() ? () => void handleToggleMiniMode() : undefined}
+      />
 
       {/* Mobile Floating Translucent Liquid-Glass 3-Tab Pill Dock (< md) */}
+      {!miniMode && (
       <div className="pointer-events-none fixed inset-x-0 bottom-[max(16px,calc(env(safe-area-inset-bottom,0px)+12px))] z-30 flex justify-center px-6 md:hidden">
         <nav
           aria-label="Primary Mobile Navigation"
@@ -1290,6 +1319,7 @@ export function App() {
           />
         </nav>
       </div>
+      )}
 
       {/* Right Queue Drawer */}
       <QueueSheet />

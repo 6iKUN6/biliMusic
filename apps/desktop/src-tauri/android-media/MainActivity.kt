@@ -1,0 +1,67 @@
+package com.bilimusic.desktop
+
+import android.Manifest
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import android.webkit.JavascriptInterface
+import android.webkit.WebView
+import java.lang.ref.WeakReference
+
+class MainActivity : TauriActivity() {
+    companion object {
+        private var webViewRef: WeakReference<WebView>? = null
+
+        fun dispatchMediaAction(action: String) {
+            val wv = webViewRef?.get() ?: return
+            wv.post {
+                wv.evaluateJavascript(
+                    "window.__BILIMUSIC_NATIVE_MEDIA__ && window.__BILIMUSIC_NATIVE_MEDIA__('$action');",
+                    null
+                )
+            }
+        }
+    }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1002)
+            }
+        }
+    }
+
+    override fun onWebViewCreate(webView: WebView) {
+        super.onWebViewCreate(webView)
+        webViewRef = WeakReference(webView)
+        webView.addJavascriptInterface(AndroidMediaBridge(this), "BiliMusicAndroidMedia")
+    }
+
+    private class AndroidMediaBridge(private val context: Context) {
+        @JavascriptInterface
+        fun updatePlayback(title: String, artist: String, isPlaying: Boolean) {
+            val intent = Intent(context, BiliMusicMediaService::class.java).apply {
+                action = BiliMusicMediaService.ACTION_UPDATE
+                putExtra(BiliMusicMediaService.EXTRA_TITLE, title)
+                putExtra(BiliMusicMediaService.EXTRA_ARTIST, artist)
+                putExtra(BiliMusicMediaService.EXTRA_PLAYING, isPlaying)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                context.startForegroundService(intent)
+            } else {
+                context.startService(intent)
+            }
+        }
+
+        @JavascriptInterface
+        fun stop() {
+            val intent = Intent(context, BiliMusicMediaService::class.java).apply {
+                action = BiliMusicMediaService.ACTION_STOP
+            }
+            context.startService(intent)
+        }
+    }
+}

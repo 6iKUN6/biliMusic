@@ -7,7 +7,35 @@ use bili_core::{
     TrackTrim, UpdateCheckResult, UserProfile, VideoInfo, WebUpdater,
 };
 use std::path::PathBuf;
+#[cfg(desktop)]
+use std::sync::Mutex;
+#[cfg(desktop)]
+use tauri::Emitter;
 use tauri::{AppHandle, Manager, State};
+
+#[cfg(desktop)]
+struct DesktopUiState {
+    mini_mode: Mutex<bool>,
+    mini_always_on_top: Mutex<bool>,
+    saved_size: Mutex<Option<tauri::LogicalSize<f64>>>,
+    tray_now_playing: Mutex<Option<tauri::menu::MenuItem<tauri::Wry>>>,
+    tray_play_pause: Mutex<Option<tauri::menu::MenuItem<tauri::Wry>>>,
+    tray_mini_toggle: Mutex<Option<tauri::menu::MenuItem<tauri::Wry>>>,
+}
+
+#[cfg(desktop)]
+impl DesktopUiState {
+    fn new() -> Self {
+        Self {
+            mini_mode: Mutex::new(false),
+            mini_always_on_top: Mutex::new(true),
+            saved_size: Mutex::new(None),
+            tray_now_playing: Mutex::new(None),
+            tray_play_pause: Mutex::new(None),
+            tray_mini_toggle: Mutex::new(None),
+        }
+    }
+}
 
 struct AppState {
     bili: BiliClient,
@@ -17,6 +45,8 @@ struct AppState {
     data_dir: PathBuf,
     cookie_path: PathBuf,
     cache_dir: PathBuf,
+    #[cfg(desktop)]
+    desktop_ui: DesktopUiState,
 }
 
 #[tauri::command]
@@ -516,6 +546,175 @@ fn clear_diagnostic_logs(state: State<'_, AppState>) -> Result<(), String> {
     diagnostics::clear_logs(&state.data_dir).map_err(|e| e.to_string())
 }
 
+#[cfg(desktop)]
+fn apply_mini_mode_desktop(app: &AppHandle, enabled: bool) -> Result<bool, String> {
+    let state = app.state::<AppState>();
+    let ui = &state.desktop_ui;
+    let mut is_mini = ui.mini_mode.lock().unwrap_or_else(|e| e.into_inner());
+
+    let Some(win) = app.get_webview_window("main") else {
+        return Ok(false);
+    };
+
+    if enabled && !*is_mini {
+        let scale = win.scale_factor().unwrap_or(1.0);
+        if let Ok(phys) = win.inner_size() {
+            let logical = phys.to_logical::<f64>(scale);
+            if logical.width >= 600.0 && logical.height >= 400.0 {
+                *ui.saved_size.lock().unwrap_or_else(|e| e.into_inner()) = Some(logical);
+            }
+        }
+        let always_on_top = *ui
+            .mini_always_on_top
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let _ = win.unmaximize();
+        let _ = win.set_decorations(false);
+        let _ = win.set_min_size(Some(tauri::LogicalSize::new(320.0, 76.0)));
+        let _ = win.set_size(tauri::LogicalSize::new(368.0, 86.0));
+        let _ = win.set_resizable(false);
+        let _ = win.set_always_on_top(always_on_top);
+        let _ = win.show();
+        let _ = win.set_focus();
+        *is_mini = true;
+    } else if !enabled && *is_mini {
+        let restored = ui
+            .saved_size
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .unwrap_or_else(|| tauri::LogicalSize::new(1120.0, 740.0));
+        let _ = win.set_always_on_top(false);
+        let _ = win.set_resizable(true);
+        let _ = win.set_min_size(Some(tauri::LogicalSize::new(900.0, 620.0)));
+        #[cfg(target_os = "macos")]
+        let _ = win.set_decorations(true);
+        let _ = win.set_size(restored);
+        let _ = win.show();
+        let _ = win.set_focus();
+        *is_mini = false;
+    }
+
+    if let Some(item) = ui
+        .tray_mini_toggle
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .as_ref()
+    {
+        let _ = item.set_text(if *is_mini {
+            "恢复主窗口"
+        } else {
+            "迷你悬浮窗"
+        });
+    }
+
+    let _ = app.emit("mini-mode-changed", *is_mini);
+    Ok(*is_mini)
+}
+
+#[tauri::command]
+fn set_mini_mode(enabled: bool, app: AppHandle) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        apply_mini_mode_desktop(&app, enabled)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (enabled, app);
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+fn set_mini_always_on_top(
+    enabled: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<bool, String> {
+    #[cfg(desktop)]
+    {
+        let ui = &state.desktop_ui;
+        *ui.mini_always_on_top
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = enabled;
+        if *ui.mini_mode.lock().unwrap_or_else(|e| e.into_inner()) {
+            if let Some(win) = app.get_webview_window("main") {
+                let _ = win.set_always_on_top(enabled);
+            }
+        }
+        Ok(enabled)
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (enabled, app, state);
+        Ok(false)
+    }
+}
+
+#[tauri::command]
+fn sync_tray_playback_state(
+    title: Option<String>,
+    author: Option<String>,
+    is_playing: bool,
+    app: AppHandle,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    #[cfg(desktop)]
+    {
+        let ui = &state.desktop_ui;
+        let display = match (title.as_deref(), author.as_deref()) {
+            (Some(t), Some(a)) if !t.is_empty() && !a.is_empty() => format!("{t} - {a}"),
+            (Some(t), _) if !t.is_empty() => t.to_string(),
+            _ => String::new(),
+        };
+        let short_display: String = if display.chars().count() > 28 {
+            format!("{}…", display.chars().take(28).collect::<String>())
+        } else {
+            display.clone()
+        };
+
+        if let Some(item) = ui
+            .tray_now_playing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            let label = if short_display.is_empty() {
+                "未在播放".to_string()
+            } else if is_playing {
+                format!("正在播放：{short_display}")
+            } else {
+                format!("已暂停：{short_display}")
+            };
+            let _ = item.set_text(label);
+        }
+
+        if let Some(item) = ui
+            .tray_play_pause
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .as_ref()
+        {
+            let _ = item.set_text(if is_playing { "暂停" } else { "播放" });
+        }
+
+        if let Some(tray) = app.tray_by_id("main-tray") {
+            let tooltip = if short_display.is_empty() {
+                "BiliMusic · 正在运行".to_string()
+            } else if is_playing {
+                format!("BiliMusic · 正在播放：{short_display}")
+            } else {
+                format!("BiliMusic · 已暂停：{short_display}")
+            };
+            let _ = tray.set_tooltip(Some(tooltip));
+        }
+    }
+    #[cfg(not(desktop))]
+    {
+        let _ = (title, author, is_playing, app, state);
+    }
+    Ok(())
+}
+
 fn resolve_data_dir(app: &AppHandle) -> PathBuf {
     app.path()
         .app_data_dir()
@@ -524,19 +723,98 @@ fn resolve_data_dir(app: &AppHandle) -> PathBuf {
 
 #[cfg(desktop)]
 fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
-    use tauri::menu::{Menu, MenuItem};
-    use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+    use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
+    use tauri::tray::TrayIconBuilder;
+    #[cfg(not(target_os = "macos"))]
+    use tauri::tray::{MouseButton, MouseButtonState, TrayIconEvent};
 
-    let show_item = MenuItem::with_id(app, "show", "显示 BiliMusic", true, None::<&str>)?;
+    let now_playing_item =
+        MenuItem::with_id(app, "now_playing", "未在播放", false, None::<&str>)?;
+    let sep1 = PredefinedMenuItem::separator(app)?;
+    let play_pause_item =
+        MenuItem::with_id(app, "play_pause", "播放 / 暂停", true, None::<&str>)?;
+    let prev_item = MenuItem::with_id(app, "prev", "上一曲", true, None::<&str>)?;
+    let next_item = MenuItem::with_id(app, "next", "下一曲", true, None::<&str>)?;
+    let sep2 = PredefinedMenuItem::separator(app)?;
+    let mini_item = MenuItem::with_id(app, "toggle_mini", "迷你悬浮窗", true, None::<&str>)?;
+    let show_item = MenuItem::with_id(app, "show", "显示主窗口", true, None::<&str>)?;
+    let sep3 = PredefinedMenuItem::separator(app)?;
     let quit_item = MenuItem::with_id(app, "quit", "退出 BiliMusic", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&show_item, &quit_item])?;
 
-    let mut builder = TrayIconBuilder::new()
+    let menu = Menu::with_items(
+        app,
+        &[
+            &now_playing_item,
+            &sep1,
+            &play_pause_item,
+            &prev_item,
+            &next_item,
+            &sep2,
+            &mini_item,
+            &show_item,
+            &sep3,
+            &quit_item,
+        ],
+    )?;
+
+    {
+        let state = app.state::<AppState>();
+        *state
+            .desktop_ui
+            .tray_now_playing
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(now_playing_item);
+        *state
+            .desktop_ui
+            .tray_play_pause
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(play_pause_item);
+        *state
+            .desktop_ui
+            .tray_mini_toggle
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(mini_item);
+    }
+
+    let mut builder = TrayIconBuilder::with_id("main-tray")
         .menu(&menu)
         .tooltip("BiliMusic · 正在运行")
+        .show_menu_on_left_click(cfg!(target_os = "macos"))
         .on_menu_event(|app, event| match event.id.as_ref() {
+            "play_pause" => {
+                let _ = app.emit("tray-media-action", "toggle");
+            }
+            "prev" => {
+                let _ = app.emit("tray-media-action", "prev");
+            }
+            "next" => {
+                let _ = app.emit("tray-media-action", "next");
+            }
+            "toggle_mini" => {
+                let current = {
+                    let state = app.state::<AppState>();
+                    let val = *state
+                        .desktop_ui
+                        .mini_mode
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    val
+                };
+                let _ = apply_mini_mode_desktop(app, !current);
+            }
             "show" => {
-                if let Some(win) = app.get_webview_window("main") {
+                let is_mini = {
+                    let state = app.state::<AppState>();
+                    let val = *state
+                        .desktop_ui
+                        .mini_mode
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner());
+                    val
+                };
+                if is_mini {
+                    let _ = apply_mini_mode_desktop(app, false);
+                } else if let Some(win) = app.get_webview_window("main") {
                     let _ = win.show();
                     let _ = win.set_focus();
                 }
@@ -547,6 +825,7 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
+            #[cfg(not(target_os = "macos"))]
             if let TrayIconEvent::Click {
                 button: MouseButton::Left,
                 button_state: MouseButtonState::Up,
@@ -559,6 +838,8 @@ fn setup_desktop_tray(app: &tauri::App) -> tauri::Result<()> {
                     let _ = win.set_focus();
                 }
             }
+            #[cfg(target_os = "macos")]
+            let _ = (tray, event);
         });
 
     if let Some(icon) = app.default_window_icon().cloned() {
@@ -626,6 +907,8 @@ pub fn run() {
                 data_dir,
                 cookie_path,
                 cache_dir,
+                #[cfg(desktop)]
+                desktop_ui: DesktopUiState::new(),
             });
 
             #[cfg(desktop)]
@@ -696,6 +979,9 @@ pub fn run() {
             append_diagnostic_log,
             get_diagnostic_report,
             clear_diagnostic_logs,
+            set_mini_mode,
+            set_mini_always_on_top,
+            sync_tray_playback_state,
         ])
         .run(tauri::generate_context!())
         .expect("error while running BiliMusic desktop");

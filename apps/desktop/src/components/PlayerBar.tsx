@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { listen } from '@tauri-apps/api/event';
 import {
   ChevronDown,
   Disc3,
@@ -7,6 +8,9 @@ import {
   ListMusic,
   Maximize2,
   Pause,
+  PictureInPicture2,
+  Pin,
+  PinOff,
   Play,
   Repeat,
   Repeat1,
@@ -29,6 +33,11 @@ import {
   VinylDisc,
 } from '@bili-music/ui';
 import { biliApi } from '../lib/tauri';
+import {
+  registerAndroidMediaActionHandler,
+  syncAndroidMediaNotification,
+  type NativeMediaAction,
+} from '../lib/nativeMedia';
 import { usePlayerStore } from '../store/playerStore';
 import { DanmakuOverlay } from './DanmakuOverlay';
 
@@ -47,9 +56,15 @@ function categoryLabel(category: string): string {
   }
 }
 
-export function PlayerBar() {
+interface PlayerBarProps {
+  miniMode?: boolean;
+  onToggleMiniMode?: () => void;
+}
+
+export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const skippedRef = useRef<Set<string>>(new Set());
+  const [miniPinned, setMiniPinned] = useState(true);
 
   const {
     queue,
@@ -213,6 +228,56 @@ export function PlayerBar() {
     }
   };
 
+  const handleTogglePlayRef = useRef<() => void>(() => {});
+  handleTogglePlayRef.current = handleTogglePlay;
+
+  // Sync playback status to desktop tray menu & Android foreground notification
+  useEffect(() => {
+    const title = currentTrack?.title ?? null;
+    const author = currentTrack?.author ?? null;
+    void biliApi.syncTrayPlaybackState(title, author, isPlaying).catch(() => {});
+    syncAndroidMediaNotification(title, author, isPlaying);
+  }, [currentTrack?.title, currentTrack?.author, isPlaying]);
+
+  // Listen to desktop tray menu & Android notification media actions
+  useEffect(() => {
+    const dispatchAction = (action: NativeMediaAction) => {
+      if (action === 'toggle') {
+        handleTogglePlayRef.current();
+      } else if (action === 'prev') {
+        void prevTrack();
+      } else if (action === 'next') {
+        void nextTrack();
+      }
+    };
+
+    const unregisterAndroid = registerAndroidMediaActionHandler(dispatchAction);
+
+    let unlistenTray: (() => void) | undefined;
+    void listen<NativeMediaAction>('tray-media-action', (event) => {
+      dispatchAction(event.payload);
+    })
+      .then((fn) => {
+        unlistenTray = fn;
+      })
+      .catch(() => {});
+
+    return () => {
+      unregisterAndroid();
+      unlistenTray?.();
+    };
+  }, [prevTrack, nextTrack]);
+
+  const handleToggleMiniPin = async () => {
+    const next = !miniPinned;
+    setMiniPinned(next);
+    try {
+      await biliApi.setMiniAlwaysOnTop(next);
+    } catch {
+      // ignore
+    }
+  };
+
   const handleEnded = () => {
     const audio = audioRef.current;
     if (playMode === 'single' && audio) {
@@ -310,17 +375,147 @@ export function PlayerBar() {
   const queuedBvids = new Set(queue.map((t) => t.bvid));
   const recommended = relatedTracks.filter((t) => !queuedBvids.has(t.bvid)).slice(0, 6);
 
+  const audioElement = (
+    <audio
+      ref={audioRef}
+      onPlay={() => setIsPlaying(true)}
+      onPause={() => setIsPlaying(false)}
+      onTimeUpdate={(e) => handleTimeUpdate(e.currentTarget.currentTime)}
+      onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
+      onError={handleAudioError}
+      onEnded={handleEnded}
+    />
+  );
+
+  if (miniMode) {
+    return (
+      <>
+        {audioElement}
+        <div
+          data-tauri-drag-region
+          className="relative flex h-screen w-screen select-none items-center gap-3 overflow-hidden bg-[var(--bm-bg-elevated)] px-3.5 py-2.5 text-[var(--bm-text-primary)]"
+        >
+          {/* Spinning compact cover */}
+          <div
+            data-tauri-drag-region
+            className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full border-2 border-[var(--bm-border)] shadow-sm"
+          >
+            {currentTrack?.cover ? (
+              <img
+                src={currentTrack.cover}
+                alt={currentTrack.title}
+                referrerPolicy="no-referrer"
+                className={`h-full w-full object-cover ${isPlaying ? 'bm-vinyl-spin' : ''}`}
+              />
+            ) : (
+              <div className="flex h-full w-full items-center justify-center bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]">
+                <Disc3 className="h-5 w-5" />
+              </div>
+            )}
+          </div>
+
+          {/* Draggable track info */}
+          <div data-tauri-drag-region className="min-w-0 flex-1 cursor-grab active:cursor-grabbing">
+            <p
+              data-tauri-drag-region
+              className="truncate text-[13px] font-semibold leading-tight text-[var(--bm-text-primary)]"
+            >
+              {currentTrack ? currentTrack.title : 'BiliMusic 迷你模式'}
+            </p>
+            <p
+              data-tauri-drag-region
+              className="mt-0.5 truncate text-[11px] text-[var(--bm-text-muted)]"
+            >
+              {currentTrack
+                ? `${currentTrack.author} · ${formatDuration(displayTime)} / ${formatDuration(effectiveDuration)}`
+                : '拖住此处可自由移动'}
+            </p>
+          </div>
+
+          {/* Playback controls */}
+          <div className="flex shrink-0 items-center gap-0.5">
+            <IconButton
+              size="sm"
+              onClick={() => void prevTrack()}
+              disabled={queue.length === 0}
+              aria-label="上一曲"
+            >
+              <SkipBack className="h-3.5 w-3.5 fill-current" strokeWidth={1.8} />
+            </IconButton>
+
+            <button
+              type="button"
+              onClick={handleTogglePlay}
+              disabled={!currentTrack || isLoadingStream}
+              aria-label={isPlaying ? '暂停' : '播放'}
+              className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[var(--bm-brand)] text-white shadow-[var(--bm-shadow-brand)] transition-transform hover:scale-105 active:scale-95 disabled:opacity-40 cursor-pointer"
+            >
+              {isLoadingStream ? (
+                <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+              ) : isPlaying ? (
+                <Pause className="h-3.5 w-3.5 fill-current" />
+              ) : (
+                <Play className="h-3.5 w-3.5 translate-x-[0.5px] fill-current" />
+              )}
+            </button>
+
+            <IconButton
+              size="sm"
+              onClick={() => void nextTrack()}
+              disabled={queue.length === 0}
+              aria-label="下一曲"
+            >
+              <SkipForward className="h-3.5 w-3.5 fill-current" strokeWidth={1.8} />
+            </IconButton>
+          </div>
+
+          {/* Pin & Expand actions */}
+          <div className="flex shrink-0 items-center gap-0.5 border-l border-[var(--bm-border)] pl-1.5">
+            <IconButton
+              size="sm"
+              active={miniPinned}
+              onClick={() => void handleToggleMiniPin()}
+              aria-label={miniPinned ? '取消置顶' : '窗口置顶'}
+              title={miniPinned ? '已置顶（点击取消）' : '窗口置顶'}
+            >
+              {miniPinned ? <Pin className="h-3.5 w-3.5" /> : <PinOff className="h-3.5 w-3.5" />}
+            </IconButton>
+
+            <IconButton
+              size="sm"
+              onClick={onToggleMiniMode}
+              aria-label="恢复主窗口"
+              title="恢复主窗口"
+            >
+              <Maximize2 className="h-3.5 w-3.5" />
+            </IconButton>
+          </div>
+
+          {/* Subtle clickable progress bar pinned to bottom edge */}
+          <div
+            className="absolute inset-x-0 bottom-0 h-1 cursor-pointer bg-[var(--bm-bg-subtle)]"
+            onClick={(e) => {
+              if (!audioRef.current || effectiveDuration <= 0) return;
+              const rect = e.currentTarget.getBoundingClientRect();
+              const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+              const nextTime = ratio * effectiveDuration;
+              audioRef.current.currentTime = nextTime;
+              setCurrentTime(nextTime);
+            }}
+          >
+            <div
+              className="h-full bg-[var(--bm-brand)] transition-[width] duration-150"
+              style={{ width: `${progressPercent}%` }}
+            />
+          </div>
+        </div>
+      </>
+    );
+  }
+
   return (
     <>
-      <audio
-        ref={audioRef}
-        onPlay={() => setIsPlaying(true)}
-        onPause={() => setIsPlaying(false)}
-        onTimeUpdate={(e) => handleTimeUpdate(e.currentTarget.currentTime)}
-        onLoadedMetadata={(e) => setDuration(e.currentTarget.duration)}
-        onError={handleAudioError}
-        onEnded={handleEnded}
-      />
+      {audioElement}
 
       {/* Floating Playback Error Toast (always visible above player bar) */}
       {error && (
@@ -848,6 +1043,17 @@ export function PlayerBar() {
                 onCommit={(v) => setVolume(v)}
               />
             </div>
+            {onToggleMiniMode && (
+              <Tooltip content="迷你悬浮窗">
+                <IconButton
+                  size="md"
+                  onClick={onToggleMiniMode}
+                  aria-label="迷你悬浮窗"
+                >
+                  <PictureInPicture2 className="h-4 w-4" strokeWidth={1.85} />
+                </IconButton>
+              </Tooltip>
+            )}
             <Tooltip content={`播放队列 (${queue.length})`}>
               <IconButton
                 size="md"
