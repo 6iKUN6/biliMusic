@@ -2,7 +2,7 @@
 resolver = "2"
 members = [
     "crates/bili-core",
-    "apps/desktop/src-tauri",
+    "apps/bilimusic/src-tauri",
 ]
 
 [workspace.package]

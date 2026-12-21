@@ -9,19 +9,22 @@
 ```text
 biliMusic/
 ├── apps/
-│   └── desktop/            # Tauri v2 应用（macOS / Windows / iOS / Android）
+│   └── bilimusic/          # Tauri v2 四端统一应用（macOS / Windows / iOS / Android）
 │       ├── src/            # React 19 + TypeScript + Tailwind CSS v4 前端
-│       └── src-tauri/      # Tauri 原生壳、托盘、热更新加载、本地诊断日志
+│       └── src-tauri/      # Tauri Rust 壳、托盘、迷你悬浮窗、热更新加载、本地诊断日志
+├── native/
+│   └── android/            # Android 原生扩展（媒体通知栏前台服务 & JS 桥接）
 ├── packages/
 │   ├── ui/                 # @bili-music/ui — 基于 Radix/shadcn 理念的粉色主题组件库
 │   └── shared/             # @bili-music/shared — 跨端共享 TS 类型与格式化工具
 ├── crates/
-│   └── bili-core/          # 纯 Rust 核心库（WBI 签名、B站 API、本地代理、SQLite、弹幕、热更新）
+│   └── bili-core/          # 纯 Rust 核心库（WBI 签名、B站 API、本地代理、SQLite、热更新）
 ├── docs/
 │   ├── screenshots/        # README 预览截图
 │   └── DEVELOPMENT.md      # 本开发与发布指南
 └── scripts/
-    └── mobile-setup.sh     # iOS / Android 交叉编译与权限一键初始化脚本
+    ├── mobile-setup.sh     # iOS / Android 交叉编译与权限一键初始化脚本
+    └── patch-android-media.sh # Android 媒体通知服务与本地代理清流量补丁脚本
 ```
 
 ---
@@ -63,7 +66,7 @@ cargo test -p bili-core
 cargo check -p bili-music-desktop
 
 # 前端类型检查与生产构建
-pnpm --filter @bili-music/desktop build
+pnpm --filter @bili-music/app build
 ```
 
 ---
@@ -73,12 +76,12 @@ pnpm --filter @bili-music/desktop build
 本项目遵循 [Semantic Versioning](https://semver.org/) 规范，提供**整包发布**与**纯前端热更新发布**两种模式：
 
 ### 1. 完整版本发布（含 Rust 基座 / 全平台安装包）
-当修改了 Rust 代码（`crates/bili-core` 或 `apps/desktop/src-tauri`）或需要更新安装包时：
+当修改了 Rust 代码（`crates/bili-core` 或 `apps/bilimusic/src-tauri`）或需要更新安装包时：
 
 1. 同步更新以下三处版本号并补充 `CHANGELOG.md`：
    - `Cargo.toml`（`[workspace.package].version`）
-   - `apps/desktop/src-tauri/tauri.conf.json`（`version`）
-   - `apps/desktop/package.json`（`version`）
+   - `apps/bilimusic/src-tauri/tauri.conf.json`（`version`）
+   - `apps/bilimusic/package.json`（`version`）
 2. 提交并推送 Tag：
    ```bash
    git tag v0.1.1

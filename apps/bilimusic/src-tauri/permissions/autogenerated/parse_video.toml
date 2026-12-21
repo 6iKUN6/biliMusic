@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-parse-video"
+description = "Enables the parse_video command without any pre-configured scope."
+commands.allow = ["parse_video"]
+
+[[permission]]
+identifier = "deny-parse-video"
+description = "Denies the parse_video command without any pre-configured scope."
+commands.deny = ["parse_video"]

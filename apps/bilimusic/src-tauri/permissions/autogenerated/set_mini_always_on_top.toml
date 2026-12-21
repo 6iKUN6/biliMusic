@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-mini-always-on-top"
+description = "Enables the set_mini_always_on_top command without any pre-configured scope."
+commands.allow = ["set_mini_always_on_top"]
+
+[[permission]]
+identifier = "deny-set-mini-always-on-top"
+description = "Denies the set_mini_always_on_top command without any pre-configured scope."
+commands.deny = ["set_mini_always_on_top"]

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="./apps/desktop/src/assets/logo-pink-white.png" width="108" height="108" alt="BiliMusic Logo" style="border-radius: 24px;" />
+  <img src="./apps/bilimusic/src/assets/logo-pink-white.png" width="108" height="108" alt="BiliMusic Logo" style="border-radius: 24px;" />
 </p>
 
 <h1 align="center">BiliMusic</h1>

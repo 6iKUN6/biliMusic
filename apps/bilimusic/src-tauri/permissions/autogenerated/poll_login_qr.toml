@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-poll-login-qr"
+description = "Enables the poll_login_qr command without any pre-configured scope."
+commands.allow = ["poll_login_qr"]
+
+[[permission]]
+identifier = "deny-poll-login-qr"
+description = "Denies the poll_login_qr command without any pre-configured scope."
+commands.deny = ["poll_login_qr"]

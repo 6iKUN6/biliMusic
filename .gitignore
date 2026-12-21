@@ -9,8 +9,8 @@ target/
 *.tsbuildinfo
 
 # Tauri
-apps/desktop/src-tauri/target/
-apps/desktop/src-tauri/gen/
+apps/bilimusic/src-tauri/target/
+apps/bilimusic/src-tauri/gen/
 
 # OS & Editor
 .DS_Store

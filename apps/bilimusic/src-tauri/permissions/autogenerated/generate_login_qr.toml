@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-generate-login-qr"
+description = "Enables the generate_login_qr command without any pre-configured scope."
+commands.allow = ["generate_login_qr"]
+
+[[permission]]
+identifier = "deny-generate-login-qr"
+description = "Denies the generate_login_qr command without any pre-configured scope."
+commands.deny = ["generate_login_qr"]

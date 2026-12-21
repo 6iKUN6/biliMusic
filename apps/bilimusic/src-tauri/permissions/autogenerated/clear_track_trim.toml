@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-clear-track-trim"
+description = "Enables the clear_track_trim command without any pre-configured scope."
+commands.allow = ["clear_track_trim"]
+
+[[permission]]
+identifier = "deny-clear-track-trim"
+description = "Denies the clear_track_trim command without any pre-configured scope."
+commands.deny = ["clear_track_trim"]

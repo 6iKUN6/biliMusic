@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sync-tray-playback-state"
+description = "Enables the sync_tray_playback_state command without any pre-configured scope."
+commands.allow = ["sync_tray_playback_state"]
+
+[[permission]]
+identifier = "deny-sync-tray-playback-state"
+description = "Denies the sync_tray_playback_state command without any pre-configured scope."
+commands.deny = ["sync_tray_playback_state"]

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-APP_DIR="$ROOT_DIR/apps/desktop"
+APP_DIR="$ROOT_DIR/apps/bilimusic"
 TAURI_DIR="$APP_DIR/src-tauri"
 
 echo "==> [1/4] Configuring Rustup toolchain & mobile cross-compile targets..."

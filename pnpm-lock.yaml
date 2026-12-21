@@ -8,7 +8,7 @@ importers:
 
   .: {}
 
-  apps/desktop:
+  apps/bilimusic:
     dependencies:
       '@bili-music/shared':
         specifier: workspace:*

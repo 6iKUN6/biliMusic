@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-remove-favorite-artist"
+description = "Enables the remove_favorite_artist command without any pre-configured scope."
+commands.allow = ["remove_favorite_artist"]
+
+[[permission]]
+identifier = "deny-remove-favorite-artist"
+description = "Denies the remove_favorite_artist command without any pre-configured scope."
+commands.deny = ["remove_favorite_artist"]

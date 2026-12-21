@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-skip-segments"
+description = "Enables the get_skip_segments command without any pre-configured scope."
+commands.allow = ["get_skip_segments"]
+
+[[permission]]
+identifier = "deny-get-skip-segments"
+description = "Denies the get_skip_segments command without any pre-configured scope."
+commands.deny = ["get_skip_segments"]

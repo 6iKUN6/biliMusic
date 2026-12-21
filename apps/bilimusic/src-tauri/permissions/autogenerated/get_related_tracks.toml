@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-related-tracks"
+description = "Enables the get_related_tracks command without any pre-configured scope."
+commands.allow = ["get_related_tracks"]
+
+[[permission]]
+identifier = "deny-get-related-tracks"
+description = "Denies the get_related_tracks command without any pre-configured scope."
+commands.deny = ["get_related_tracks"]

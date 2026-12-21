@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-get-fav-folders"
+description = "Enables the get_fav_folders command without any pre-configured scope."
+commands.allow = ["get_fav_folders"]
+
+[[permission]]
+identifier = "deny-get-fav-folders"
+description = "Denies the get_fav_folders command without any pre-configured scope."
+commands.deny = ["get_fav_folders"]

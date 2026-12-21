@@ -2,7 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-TAURI_DIR="$ROOT_DIR/apps/desktop/src-tauri"
+TAURI_DIR="$ROOT_DIR/apps/bilimusic/src-tauri"
+NATIVE_ANDROID_DIR="$ROOT_DIR/native/android"
 ANDROID_MAIN="$TAURI_DIR/gen/android/app/src/main"
 PKG_DIR="$ANDROID_MAIN/java/com/bilimusic/desktop"
 MANIFEST="$ANDROID_MAIN/AndroidManifest.xml"
@@ -14,8 +15,8 @@ fi
 
 # 1. Copy native Foreground Service media notification & MainActivity JS bridge
 mkdir -p "$PKG_DIR"
-cp "$TAURI_DIR/android-media/BiliMusicMediaService.kt" "$PKG_DIR/BiliMusicMediaService.kt"
-cp "$TAURI_DIR/android-media/MainActivity.kt" "$PKG_DIR/MainActivity.kt"
+cp "$NATIVE_ANDROID_DIR/BiliMusicMediaService.kt" "$PKG_DIR/BiliMusicMediaService.kt"
+cp "$NATIVE_ANDROID_DIR/MainActivity.kt" "$PKG_DIR/MainActivity.kt"
 
 # 2. Write network_security_config.xml allowing cleartext loopback to local AudioProxy
 mkdir -p "$ANDROID_MAIN/res/xml"

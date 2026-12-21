@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-apply-web-update"
+description = "Enables the apply_web_update command without any pre-configured scope."
+commands.allow = ["apply_web_update"]
+
+[[permission]]
+identifier = "deny-apply-web-update"
+description = "Denies the apply_web_update command without any pre-configured scope."
+commands.deny = ["apply_web_update"]
