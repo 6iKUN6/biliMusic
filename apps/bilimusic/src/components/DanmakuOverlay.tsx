@@ -103,7 +103,7 @@ export function DanmakuOverlay({
   return (
     <div
       aria-hidden="true"
-      className="pointer-events-none fixed inset-0 z-[2] overflow-hidden select-none"
+      className="pointer-events-none fixed inset-0 z-30 overflow-hidden select-none"
       style={{
         WebkitMaskImage:
           'linear-gradient(to right, transparent 0%, black 14%, black 86%, transparent 100%)',
@@ -117,7 +117,7 @@ export function DanmakuOverlay({
           onAnimationEnd={() =>
             setActive((prev) => prev.filter((item) => item.uid !== b.uid))
           }
-          className={`bm-danmaku-item absolute left-0 whitespace-nowrap text-[13px] font-normal tracking-wide text-[var(--bm-text-primary)]/40 ${
+          className={`bm-danmaku-item absolute left-0 whitespace-nowrap text-[13px] font-medium tracking-wide text-[var(--bm-text-primary)]/60 drop-shadow-[0_1px_2px_rgba(0,0,0,0.25)] ${
             !playing ? 'bm-danmaku-paused' : ''
           }`}
           style={{
