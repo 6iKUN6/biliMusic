@@ -245,11 +245,23 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
   useEffect(() => {
     const title = currentTrack?.title ?? null;
     const author = currentTrack?.author ?? null;
+    const cover = currentTrack?.cover ?? null;
+    const pos = audioRef.current?.currentTime ?? currentTime;
+    const dur = duration || currentTrack?.duration || 0;
     void biliApi.syncTrayPlaybackState(title, author, isPlaying).catch(() => {});
-    syncAndroidMediaNotification(title, author, isPlaying);
-  }, [currentTrack?.title, currentTrack?.author, isPlaying]);
+    syncAndroidMediaNotification({
+      title,
+      author,
+      cover,
+      isPlaying,
+      positionSec: pos,
+      durationSec: dur,
+    });
+    // Intentionally sync on track/play/duration changes (Android MediaSession advances the progress bar automatically at 1x speed)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentTrack?.id, currentTrack?.title, currentTrack?.author, currentTrack?.cover, isPlaying, duration]);
 
-  // Listen to desktop tray menu & Android notification media actions
+  // Listen to desktop tray menu & Android notification media actions (including notification seekbar)
   useEffect(() => {
     const dispatchAction = (action: NativeMediaAction) => {
       if (action === 'toggle') {
@@ -261,7 +273,14 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
       }
     };
 
-    const unregisterAndroid = registerAndroidMediaActionHandler(dispatchAction);
+    const handleNativeSeek = (positionSec: number) => {
+      if (audioRef.current && Number.isFinite(positionSec)) {
+        audioRef.current.currentTime = Math.max(0, positionSec);
+        setCurrentTime(Math.max(0, positionSec));
+      }
+    };
+
+    const unregisterAndroid = registerAndroidMediaActionHandler(dispatchAction, handleNativeSeek);
 
     let unlistenTray: (() => void) | undefined;
     void listen<NativeMediaAction>('tray-media-action', (event) => {
@@ -759,6 +778,16 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
                     if (audioRef.current) {
                       audioRef.current.currentTime = val;
                       setCurrentTime(val);
+                      if (currentTrack) {
+                        syncAndroidMediaNotification({
+                          title: currentTrack.title,
+                          author: currentTrack.author,
+                          cover: currentTrack.cover,
+                          isPlaying,
+                          positionSec: val,
+                          durationSec: effectiveDuration,
+                        });
+                      }
                     }
                   }}
                 />

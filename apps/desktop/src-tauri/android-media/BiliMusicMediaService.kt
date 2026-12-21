@@ -7,11 +7,19 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.MediaMetadata
 import android.media.session.MediaSession
 import android.media.session.PlaybackState
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 class BiliMusicMediaService : Service() {
     companion object {
@@ -26,13 +34,24 @@ class BiliMusicMediaService : Service() {
 
         const val EXTRA_TITLE = "title"
         const val EXTRA_ARTIST = "artist"
+        const val EXTRA_COVER = "cover"
         const val EXTRA_PLAYING = "playing"
+        const val EXTRA_POSITION_MS = "positionMs"
+        const val EXTRA_DURATION_MS = "durationMs"
     }
 
     private var mediaSession: MediaSession? = null
     private var currentTitle: String = "BiliMusic"
     private var currentArtist: String = ""
+    private var currentCoverUrl: String = ""
+    private var cachedCoverUrl: String = ""
+    private var cachedCoverBitmap: Bitmap? = null
     private var isPlaying: Boolean = false
+    private var positionMs: Long = 0L
+    private var durationMs: Long = 0L
+
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val imageExecutor = Executors.newSingleThreadExecutor()
 
     override fun onCreate() {
         super.onCreate()
@@ -53,6 +72,12 @@ class BiliMusicMediaService : Service() {
 
             override fun onSkipToPrevious() {
                 MainActivity.dispatchMediaAction("prev")
+            }
+
+            override fun onSeekTo(pos: Long) {
+                positionMs = pos.coerceAtLeast(0L)
+                updateSessionAndNotification()
+                MainActivity.dispatchMediaSeek(pos / 1000.0)
             }
         })
         session.isActive = true
@@ -78,35 +103,86 @@ class BiliMusicMediaService : Service() {
             ACTION_UPDATE -> {
                 currentTitle = intent.getStringExtra(EXTRA_TITLE).orEmpty().ifBlank { "BiliMusic" }
                 currentArtist = intent.getStringExtra(EXTRA_ARTIST).orEmpty()
+                val nextCover = intent.getStringExtra(EXTRA_COVER).orEmpty()
                 isPlaying = intent.getBooleanExtra(EXTRA_PLAYING, false)
+                positionMs = intent.getLongExtra(EXTRA_POSITION_MS, 0L).coerceAtLeast(0L)
+                durationMs = intent.getLongExtra(EXTRA_DURATION_MS, 0L).coerceAtLeast(0L)
+
+                if (nextCover != currentCoverUrl) {
+                    currentCoverUrl = nextCover
+                    if (nextCover != cachedCoverUrl) {
+                        cachedCoverBitmap = null
+                        if (nextCover.startsWith("http")) {
+                            fetchCoverAsync(nextCover)
+                        }
+                    }
+                }
                 updateSessionAndNotification()
             }
         }
         return START_STICKY
     }
 
+    private fun fetchCoverAsync(urlStr: String) {
+        imageExecutor.execute {
+            try {
+                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("Referer", "https://www.bilibili.com/")
+                    setRequestProperty("User-Agent", "Mozilla/5.0 (Android) BiliMusic")
+                }
+                conn.connect()
+                if (conn.responseCode in 200..299) {
+                    val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                    if (bmp != null) {
+                        mainHandler.post {
+                            if (currentCoverUrl == urlStr) {
+                                cachedCoverUrl = urlStr
+                                cachedCoverBitmap = bmp
+                                updateSessionAndNotification()
+                            }
+                        }
+                    }
+                }
+                conn.disconnect()
+            } catch (_: Throwable) {
+                // Ignore cover load errors; keep notification functional
+            }
+        }
+    }
+
     private fun updateSessionAndNotification() {
         val session = mediaSession ?: return
 
         val stateCode = if (isPlaying) PlaybackState.STATE_PLAYING else PlaybackState.STATE_PAUSED
+        val speed = if (isPlaying) 1.0f else 0.0f
         val actions = PlaybackState.ACTION_PLAY or
             PlaybackState.ACTION_PAUSE or
             PlaybackState.ACTION_PLAY_PAUSE or
             PlaybackState.ACTION_SKIP_TO_NEXT or
-            PlaybackState.ACTION_SKIP_TO_PREVIOUS
+            PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+            PlaybackState.ACTION_SEEK_TO
 
         session.setPlaybackState(
             PlaybackState.Builder()
                 .setActions(actions)
-                .setState(stateCode, PlaybackState.PLAYBACK_POSITION_UNKNOWN, if (isPlaying) 1.0f else 0.0f)
+                .setState(stateCode, positionMs, speed, SystemClock.elapsedRealtime())
                 .build()
         )
-        session.setMetadata(
-            MediaMetadata.Builder()
-                .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
-                .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
-                .build()
-        )
+
+        val metaBuilder = MediaMetadata.Builder()
+            .putString(MediaMetadata.METADATA_KEY_TITLE, currentTitle)
+            .putString(MediaMetadata.METADATA_KEY_ARTIST, currentArtist)
+
+        if (durationMs > 0L) {
+            metaBuilder.putLong(MediaMetadata.METADATA_KEY_DURATION, durationMs)
+        }
+        cachedCoverBitmap?.let { bmp ->
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART, bmp)
+            metaBuilder.putBitmap(MediaMetadata.METADATA_KEY_ART, bmp)
+        }
+        session.setMetadata(metaBuilder.build())
 
         val notification = buildNotification(session)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
@@ -147,6 +223,10 @@ class BiliMusicMediaService : Service() {
         } else {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
+        }
+
+        cachedCoverBitmap?.let { bmp ->
+            builder.setLargeIcon(bmp)
         }
 
         return builder
@@ -220,6 +300,7 @@ class BiliMusicMediaService : Service() {
     }
 
     override fun onDestroy() {
+        imageExecutor.shutdownNow()
         mediaSession?.isActive = false
         mediaSession?.release()
         mediaSession = null

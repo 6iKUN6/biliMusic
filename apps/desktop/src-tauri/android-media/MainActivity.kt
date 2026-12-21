@@ -23,6 +23,16 @@ class MainActivity : TauriActivity() {
                 )
             }
         }
+
+        fun dispatchMediaSeek(positionSec: Double) {
+            val wv = webViewRef?.get() ?: return
+            wv.post {
+                wv.evaluateJavascript(
+                    "window.__BILIMUSIC_NATIVE_SEEK__ && window.__BILIMUSIC_NATIVE_SEEK__($positionSec);",
+                    null
+                )
+            }
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,12 +52,22 @@ class MainActivity : TauriActivity() {
 
     private class AndroidMediaBridge(private val context: Context) {
         @JavascriptInterface
-        fun updatePlayback(title: String, artist: String, isPlaying: Boolean) {
+        fun updatePlayback(
+            title: String,
+            artist: String,
+            coverUrl: String,
+            isPlaying: Boolean,
+            positionMs: Long,
+            durationMs: Long
+        ) {
             val intent = Intent(context, BiliMusicMediaService::class.java).apply {
                 action = BiliMusicMediaService.ACTION_UPDATE
                 putExtra(BiliMusicMediaService.EXTRA_TITLE, title)
                 putExtra(BiliMusicMediaService.EXTRA_ARTIST, artist)
+                putExtra(BiliMusicMediaService.EXTRA_COVER, coverUrl)
                 putExtra(BiliMusicMediaService.EXTRA_PLAYING, isPlaying)
+                putExtra(BiliMusicMediaService.EXTRA_POSITION_MS, positionMs)
+                putExtra(BiliMusicMediaService.EXTRA_DURATION_MS, durationMs)
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 context.startForegroundService(intent)

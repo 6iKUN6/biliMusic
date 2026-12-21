@@ -1,7 +1,14 @@
 export type NativeMediaAction = 'toggle' | 'prev' | 'next';
 
 interface AndroidMediaBridge {
-  updatePlayback: (title: string, artist: string, isPlaying: boolean) => void;
+  updatePlayback: (
+    title: string,
+    artist: string,
+    coverUrl: string,
+    isPlaying: boolean,
+    positionMs: number,
+    durationMs: number,
+  ) => void;
   stop: () => void;
 }
 
@@ -9,25 +16,38 @@ declare global {
   interface Window {
     BiliMusicAndroidMedia?: AndroidMediaBridge;
     __BILIMUSIC_NATIVE_MEDIA__?: (action: NativeMediaAction) => void;
+    __BILIMUSIC_NATIVE_SEEK__?: (positionSec: number) => void;
   }
 }
 
 /**
- * Push current track & play state to the Android Foreground Service notification
- * (no-op on desktop / iOS / browser).
+ * Push current track metadata, cover art, play state, and position/duration
+ * to the Android Foreground Service notification (no-op on desktop / iOS / browser).
  */
-export function syncAndroidMediaNotification(
-  title: string | null,
-  author: string | null,
-  isPlaying: boolean,
-): void {
+export function syncAndroidMediaNotification(params: {
+  title: string | null;
+  author: string | null;
+  cover: string | null;
+  isPlaying: boolean;
+  positionSec: number;
+  durationSec: number;
+}): void {
   const bridge = typeof window !== 'undefined' ? window.BiliMusicAndroidMedia : undefined;
   if (!bridge) return;
   try {
-    if (!title) {
+    if (!params.title) {
       bridge.stop();
     } else {
-      bridge.updatePlayback(title, author || 'BiliMusic', isPlaying);
+      const posMs = Math.max(0, Math.round((params.positionSec || 0) * 1000));
+      const durMs = Math.max(0, Math.round((params.durationSec || 0) * 1000));
+      bridge.updatePlayback(
+        params.title,
+        params.author || 'BiliMusic',
+        params.cover || '',
+        params.isPlaying,
+        posMs,
+        durMs,
+      );
     }
   } catch {
     // ignore bridge errors
@@ -39,12 +59,19 @@ export function syncAndroidMediaNotification(
  */
 export function registerAndroidMediaActionHandler(
   handler: (action: NativeMediaAction) => void,
+  onSeek?: (positionSec: number) => void,
 ): () => void {
   if (typeof window === 'undefined') return () => {};
   window.__BILIMUSIC_NATIVE_MEDIA__ = handler;
+  if (onSeek) {
+    window.__BILIMUSIC_NATIVE_SEEK__ = onSeek;
+  }
   return () => {
     if (window.__BILIMUSIC_NATIVE_MEDIA__ === handler) {
       delete window.__BILIMUSIC_NATIVE_MEDIA__;
+    }
+    if (onSeek && window.__BILIMUSIC_NATIVE_SEEK__ === onSeek) {
+      delete window.__BILIMUSIC_NATIVE_SEEK__;
     }
   };
 }
