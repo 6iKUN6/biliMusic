@@ -2,6 +2,18 @@
 
 All notable changes to **BiliMusic** will be documented in this file.
 
+## [0.1.6] - 2026-12-21
+
+### Added
+- **Bilibili AI / CC Subtitles as Synced Lyrics**: Tap the new `词` button in the fullscreen player to view auto-scrolling synced lyrics with tap-to-seek and one-click LRC copy.
+- **Linux GStreamer AAC Dependencies**: Declared `gstreamer1.0-plugins-base`, `gstreamer1.0-plugins-good`, and `gstreamer1.0-libav` in `tauri.conf.json` (`deb` & `rpm`).
+- **Skip Update Version**: Added a "跳过此版本（不再提示）" option in `UpdateModal` and suppressed automatic update popups in dev mode.
+
+### Fixed
+- **Hot-Update ACL Permissions**: Registered all 52 app commands in `tauri_build::AppManifest` and allowed `http://127.0.0.1:*/*` in `capabilities/default.json` so hot-updated bundles can invoke every Rust command cleanly.
+- **Mobile Vinyl Player & Header Safe Area**: Fixed top clipping on the fullscreen vinyl player (`justify-start`), header safe-area wrapping, and narrow-screen button overflow.
+- **Consistent Version Display**: Replaced all hardcoded version fallbacks with build-time `__APP_VERSION__` and added startup version fetch retry.
+
 ## [0.1.4] - 2026-12-21
 
 ### Added
