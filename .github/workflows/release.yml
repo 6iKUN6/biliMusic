@@ -250,3 +250,82 @@ jobs:
             gh release create "$TARGET_TAG" --title "BiliMusic $TARGET_TAG" --notes "$RELEASE_NOTES"
           fi
           gh release upload "$TARGET_TAG" web-bundle.tar.gz update.json --clobber
+
+  finalize-release:
+    needs: [publish-desktop, publish-android, publish-web-bundle]
+    if: github.event_name == 'push' && needs.publish-desktop.result == 'success' && needs.publish-android.result == 'success' && needs.publish-web-bundle.result == 'success'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Publish Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ github.ref_name }}
+        run: |
+          gh release edit "$TARGET_TAG" --draft=false --latest
+
+      - name: Update 6iKUN6/homebrew-tap Cask
+        if: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY != '' }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ github.ref_name }}
+          DEPLOY_KEY: ${{ secrets.HOMEBREW_TAP_DEPLOY_KEY }}
+        run: |
+          VERSION="${TARGET_TAG#v}"
+          ARM_DMG="BiliMusic_${VERSION}_aarch64.dmg"
+          X64_DMG="BiliMusic_${VERSION}_x64.dmg"
+
+          gh release download "$TARGET_TAG" -p "$ARM_DMG" -p "$X64_DMG" -D /tmp/dmg
+          ARM_SHA=$(sha256sum "/tmp/dmg/$ARM_DMG" | awk '{print $1}')
+          X64_SHA=$(sha256sum "/tmp/dmg/$X64_DMG" | awk '{print $1}')
+          echo "ARM64 SHA256: $ARM_SHA"
+          echo "X64   SHA256: $X64_SHA"
+
+          mkdir -p ~/.ssh
+          printf '%s\n' "$DEPLOY_KEY" > ~/.ssh/homebrew_tap_key
+          chmod 600 ~/.ssh/homebrew_tap_key
+          ssh-keyscan github.com >> ~/.ssh/known_hosts 2>/dev/null
+
+          GIT_SSH_COMMAND="ssh -i ~/.ssh/homebrew_tap_key -o IdentitiesOnly=yes" \
+            git clone git@github.com:6iKUN6/homebrew-tap.git /tmp/homebrew-tap
+
+          cat > /tmp/homebrew-tap/Casks/bilimusic.rb <<EOF
+          cask "bilimusic" do
+            arch arm: "aarch64", intel: "x64"
+
+            version "${VERSION}"
+            sha256 arm:   "${ARM_SHA}",
+                   intel: "${X64_SHA}"
+
+            url "https://github.com/6iKUN6/biliMusic/releases/download/v#{version}/BiliMusic_#{version}_#{arch}.dmg"
+            name "BiliMusic"
+            desc "Lightweight cross-platform Bilibili music player powered by Tauri v2 + React + Rust"
+            homepage "https://github.com/6iKUN6/biliMusic"
+
+            livecheck do
+              url :url
+              strategy :github_latest
+            end
+
+            app "BiliMusic.app"
+
+            zap trash: [
+              "~/Library/Application Support/com.bilimusic.desktop",
+              "~/Library/Caches/com.bilimusic.desktop",
+              "~/Library/Preferences/com.bilimusic.desktop.plist",
+              "~/Library/Saved Application State/com.bilimusic.desktop.savedState",
+            ]
+          end
+          EOF
+
+          cd /tmp/homebrew-tap
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Casks/bilimusic.rb
+          if ! git diff --cached --quiet; then
+            git commit -m "chore: bump bilimusic to v${VERSION}"
+            GIT_SSH_COMMAND="ssh -i ~/.ssh/homebrew_tap_key -o IdentitiesOnly=yes" git push origin main
+          else
+            echo "Casks/bilimusic.rb already up to date"
+          fi
+          rm -rf /tmp/dmg /tmp/homebrew-tap ~/.ssh/homebrew_tap_key

@@ -89,7 +89,7 @@ pnpm --filter @bili-music/desktop build
    - **Windows**：`x64-setup.exe` + `x64_en-US.msi`
    - **Android**：已 `zipalign` + `apksigner` 签名的 `android-arm64.apk`
    - **热更新包**：`web-bundle.tar.gz` + `update.json`
-4. 在 GitHub Releases 页面检查草稿并点击 Publish；若需同步 macOS Homebrew，更新 [6iKUN6/homebrew-tap](https://github.com/6iKUN6/homebrew-tap) 中 `Casks/bilimusic.rb` 的 `version` 与 `sha256`。
+4. 当上述全部平台构建成功后，`finalize-release` 任务会自动正式发布该 Release，并自动计算双架构 `.dmg` 的 SHA256 同步更新 [6iKUN6/homebrew-tap](https://github.com/6iKUN6/homebrew-tap) 的 `Casks/bilimusic.rb`，全程无需手动操作。
 
 ### 2. 纯前端快速热更新发布（30 秒内完成，用户免重装）
 当**仅修改了前端 UI / 交互**、未改动 Rust 基座接口时：
