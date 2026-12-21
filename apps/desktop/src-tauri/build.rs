@@ -11,6 +11,7 @@ const APP_COMMANDS: &[&str] = &[
     "get_artist_videos",
     "get_skip_segments",
     "get_danmaku",
+    "get_lyrics",
     "get_search_suggestions",
     "get_audio_meta",
     "prefetch_audio",

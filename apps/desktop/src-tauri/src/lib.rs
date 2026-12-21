@@ -3,8 +3,8 @@ mod diagnostics;
 use bili_core::{
     clear_audio_cache, get_cache_stats, start_audio_proxy, AppVersionInfo, ArtistRecord,
     AudioProxy, AudioStreamInfo, BiliClient, CacheStats, DanmakuItem, FavFolder, FavMediaItem,
-    LocalDb, PlaylistRecord, QrCodeData, QrPollResult, SearchResultItem, SkipSegment, TrackRecord,
-    TrackTrim, UpdateCheckResult, UserProfile, VideoInfo, WebUpdater,
+    LocalDb, LyricsResponse, PlaylistRecord, QrCodeData, QrPollResult, SearchResultItem,
+    SkipSegment, TrackRecord, TrackTrim, UpdateCheckResult, UserProfile, VideoInfo, WebUpdater,
 };
 use std::path::PathBuf;
 #[cfg(desktop)]
@@ -170,6 +170,15 @@ async fn get_skip_segments(
 #[tauri::command]
 async fn get_danmaku(cid: u64, state: State<'_, AppState>) -> Result<Vec<DanmakuItem>, String> {
     Ok(state.bili.get_danmaku(cid).await)
+}
+
+#[tauri::command]
+async fn get_lyrics(
+    bvid: String,
+    cid: u64,
+    state: State<'_, AppState>,
+) -> Result<LyricsResponse, String> {
+    Ok(state.bili.get_lyrics(&bvid, cid).await)
 }
 
 #[tauri::command]
@@ -949,6 +958,7 @@ pub fn run() {
             get_artist_videos,
             get_skip_segments,
             get_danmaku,
+            get_lyrics,
             get_search_suggestions,
             get_audio_meta,
             prefetch_audio,

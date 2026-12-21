@@ -27,6 +27,7 @@
     "allow-get-artist-videos",
     "allow-get-skip-segments",
     "allow-get-danmaku",
+    "allow-get-lyrics",
     "allow-get-search-suggestions",
     "allow-get-audio-meta",
     "allow-prefetch-audio",

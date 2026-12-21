@@ -164,6 +164,23 @@ pub struct CacheStats {
     pub total_bytes: u64,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricLine {
+    pub from: f64,
+    pub to: f64,
+    pub content: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LyricsResponse {
+    pub lines: Vec<LyricLine>,
+    pub source_label: String,
+    pub is_ai: bool,
+    pub requires_login: bool,
+}
+
 pub fn quality_label(id: u64) -> String {
     match id {
         30251 => "Hi-Res 无损".to_string(),

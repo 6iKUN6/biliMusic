@@ -157,6 +157,36 @@ export interface DiagnosticEntry {
   arch: string;
 }
 
+export interface LyricLine {
+  from: number;
+  to: number;
+  content: string;
+}
+
+export interface LyricsResponse {
+  lines: LyricLine[];
+  sourceLabel: string;
+  isAi: boolean;
+  requiresLogin: boolean;
+}
+
+/**
+ * Format Bilibili subtitle lines into standard `[mm:ss.xx]` LRC lyrics text.
+ */
+export function formatLyricsAsLrc(lines: LyricLine[], title?: string, author?: string): string {
+  const header: string[] = [];
+  if (title) header.push(`[ti:${title}]`);
+  if (author) header.push(`[ar:${author}]`);
+  const body = lines.map((line) => {
+    const secs = Math.max(0, line.from);
+    const mm = String(Math.floor(secs / 60)).padStart(2, '0');
+    const ss = String(Math.floor(secs % 60)).padStart(2, '0');
+    const xx = String(Math.floor((secs % 1) * 100)).padStart(2, '0');
+    return `[${mm}:${ss}.${xx}]${line.content}`;
+  });
+  return [...header, ...body].join('\n');
+}
+
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB'];

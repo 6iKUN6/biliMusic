@@ -1,7 +1,8 @@
 use crate::error::{BiliError, Result};
 use crate::models::{
-    quality_label, ArtistRecord, AudioStreamInfo, DanmakuItem, FavFolder, FavMediaItem, QrCodeData,
-    QrPollResult, SearchResultItem, SkipSegment, TrackRecord, UserProfile, VideoInfo, VideoPage,
+    quality_label, ArtistRecord, AudioStreamInfo, DanmakuItem, FavFolder, FavMediaItem, LyricLine,
+    LyricsResponse, QrCodeData, QrPollResult, SearchResultItem, SkipSegment, TrackRecord,
+    UserProfile, VideoInfo, VideoPage,
 };
 use crate::wbi;
 use flate2::read::DeflateDecoder;
@@ -1263,6 +1264,144 @@ impl BiliClient {
         }
 
         sampled
+    }
+
+    /// Fetch Bilibili CC / AI subtitles from `x/player/wbi/v2` and convert them into synced lyrics.
+    pub async fn get_lyrics(&self, bvid: &str, cid: u64) -> LyricsResponse {
+        let cookie = self.cookie_string().await;
+        let has_login = cookie.contains("SESSDATA=");
+
+        let Ok((img_key, sub_key)) = self.get_wbi_keys().await else {
+            return LyricsResponse {
+                lines: Vec::new(),
+                source_label: String::new(),
+                is_ai: false,
+                requires_login: !has_login,
+            };
+        };
+
+        let cid_str = cid.to_string();
+        let query = wbi::sign_params(
+            &[("bvid", bvid.to_string()), ("cid", cid_str)],
+            &img_key,
+            &sub_key,
+            None,
+        );
+        let url = format!("https://api.bilibili.com/x/player/wbi/v2?{query}");
+
+        let Ok(resp) = self.get_json(&url).await else {
+            return LyricsResponse {
+                lines: Vec::new(),
+                source_label: String::new(),
+                is_ai: false,
+                requires_login: !has_login,
+            };
+        };
+
+        let Some(subtitles) = resp
+            .get("data")
+            .and_then(|d| d.get("subtitle"))
+            .and_then(|s| s.get("subtitles"))
+            .and_then(|v| v.as_array())
+        else {
+            return LyricsResponse {
+                lines: Vec::new(),
+                source_label: String::new(),
+                is_ai: false,
+                requires_login: !has_login,
+            };
+        };
+
+        // Rank subtitle tracks: manual Chinese > manual other > AI Chinese > any available
+        let mut best: Option<(u8, String, String, bool)> = None;
+        for sub in subtitles {
+            let lan = sub.get("lan").and_then(|v| v.as_str()).unwrap_or_default();
+            let lan_doc = sub
+                .get("lan_doc")
+                .and_then(|v| v.as_str())
+                .unwrap_or(lan)
+                .to_string();
+            let raw_url = sub
+                .get("subtitle_url")
+                .and_then(|v| v.as_str())
+                .unwrap_or_default();
+            if raw_url.is_empty() {
+                continue;
+            }
+            let full_url = if raw_url.starts_with("//") {
+                format!("https:{raw_url}")
+            } else {
+                raw_url.replace("http://", "https://")
+            };
+            let is_ai = lan.starts_with("ai-") || lan_doc.contains("AI");
+            let score = match lan {
+                "zh-CN" | "zh-Hans" | "zh-Hant" => 100,
+                l if !is_ai && l.starts_with("zh") => 95,
+                _ if !is_ai => 80,
+                "ai-zh" => 60,
+                _ => 40,
+            };
+            if best.as_ref().map(|b| score > b.0).unwrap_or(true) {
+                best = Some((score, full_url, lan_doc, is_ai));
+            }
+        }
+
+        let Some((_, sub_url, source_label, is_ai)) = best else {
+            return LyricsResponse {
+                lines: Vec::new(),
+                source_label: String::new(),
+                is_ai: false,
+                requires_login: !has_login,
+            };
+        };
+
+        let Ok(sub_resp) = self
+            .http
+            .get(&sub_url)
+            .timeout(Duration::from_secs(8))
+            .send()
+            .await
+        else {
+            return LyricsResponse {
+                lines: Vec::new(),
+                source_label,
+                is_ai,
+                requires_login: false,
+            };
+        };
+
+        let Ok(json) = sub_resp.json::<Value>().await else {
+            return LyricsResponse {
+                lines: Vec::new(),
+                source_label,
+                is_ai,
+                requires_login: false,
+            };
+        };
+
+        let mut lines = Vec::new();
+        if let Some(body) = json.get("body").and_then(|v| v.as_array()) {
+            for item in body {
+                let from = item.get("from").and_then(|v| v.as_f64()).unwrap_or(0.0);
+                let to = item.get("to").and_then(|v| v.as_f64()).unwrap_or(from);
+                let content = item
+                    .get("content")
+                    .and_then(|v| v.as_str())
+                    .unwrap_or_default()
+                    .trim()
+                    .to_string();
+                if !content.is_empty() {
+                    lines.push(LyricLine { from, to, content });
+                }
+            }
+        }
+
+        LyricsResponse {
+            lines,
+            source_label,
+            is_ai,
+            requires_login: false,
+        }
     }
 }
 

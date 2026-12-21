@@ -40,6 +40,7 @@ import {
 } from '../lib/nativeMedia';
 import { usePlayerStore } from '../store/playerStore';
 import { DanmakuOverlay } from './DanmakuOverlay';
+import { LyricsView } from './LyricsView';
 
 function categoryLabel(category: string): string {
   switch (category) {
@@ -118,6 +119,7 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
       return true;
     }
   });
+  const [showLyrics, setShowLyrics] = useState(false);
 
   const toggleDanmaku = () => {
     setDanmakuEnabled((prev) => {
@@ -640,6 +642,16 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
               )}
             </div>
             <div className="flex shrink-0 items-center gap-1">
+              <Tooltip content={showLyrics ? '切回黑胶 / 封面' : '显示 AI / CC 字幕歌词'}>
+                <IconButton
+                  size="md"
+                  active={showLyrics}
+                  onClick={() => setShowLyrics((prev) => !prev)}
+                  aria-label="切换歌词"
+                >
+                  <span className="text-xs font-bold leading-none">词</span>
+                </IconButton>
+              </Tooltip>
               <Tooltip content={danmakuEnabled ? '关闭氛围弹幕' : '开启氛围弹幕'}>
                 <IconButton
                   size="md"
@@ -687,9 +699,23 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
 
           {/* Body */}
           <div className="relative z-10 flex flex-1 min-h-0 flex-col md:flex-row items-center justify-start md:justify-center gap-7 md:gap-14 overflow-y-auto px-5 sm:px-6 pt-4 pb-[calc(32px+env(safe-area-inset-bottom,0px))]">
-            {/* Left / Top: Rotating Vinyl CD or Modern Cover & Controls */}
+            {/* Left / Top: Rotating Vinyl CD, Modern Cover, or Synced AI/CC Lyrics */}
             <div className="flex w-full max-w-sm flex-col items-center">
-              {artStyle === 'vinyl' ? (
+              {showLyrics ? (
+                <LyricsView
+                  bvid={currentTrack.bvid}
+                  cid={currentTrack.cid}
+                  title={currentTrack.title}
+                  author={currentTrack.author}
+                  currentTime={displayTime}
+                  onSeek={(t) => {
+                    if (audioRef.current) {
+                      audioRef.current.currentTime = t;
+                      setCurrentTime(t);
+                    }
+                  }}
+                />
+              ) : artStyle === 'vinyl' ? (
                 <VinylDisc
                   src={currentTrack.cover}
                   alt={currentTrack.title}

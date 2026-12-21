@@ -8,6 +8,7 @@ import type {
   DiagnosticEntry,
   FavFolder,
   FavMediaItem,
+  LyricsResponse,
   Playlist,
   SearchResultItem,
   SkipSegment,
@@ -49,6 +50,7 @@ export const biliApi = {
   getSkipSegments: (bvid: string, cid: number) =>
     invoke<SkipSegment[]>('get_skip_segments', { bvid, cid }),
   getDanmaku: (cid: number) => invoke<DanmakuItem[]>('get_danmaku', { cid }),
+  getLyrics: (bvid: string, cid: number) => invoke<LyricsResponse>('get_lyrics', { bvid, cid }),
   getSearchSuggestions: (term: string) =>
     invoke<string[]>('get_search_suggestions', { term }),
   getAudioMeta: (bvid: string, cid: number) =>
