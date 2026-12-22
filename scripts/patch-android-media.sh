@@ -48,6 +48,12 @@ else:
 if 'android:networkSecurityConfig=' not in xml:
     xml = xml.replace("<application", '<application android:networkSecurityConfig="@xml/network_security_config"', 1)
 
+# Disable Android 14+ predictive back override so OnBackPressedCallback always intercepts swipe-back
+if 'android:enableOnBackInvokedCallback=' in xml:
+    xml = re.sub(r'android:enableOnBackInvokedCallback="[^"]*"', 'android:enableOnBackInvokedCallback="false"', xml)
+else:
+    xml = xml.replace("<application", '<application android:enableOnBackInvokedCallback="false"', 1)
+
 # Ensure required foreground media & notification permissions
 perms = [
     "android.permission.FOREGROUND_SERVICE",

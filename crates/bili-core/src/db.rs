@@ -223,6 +223,56 @@ impl LocalDb {
         Ok(())
     }
 
+    pub fn rename_playlist(&self, playlist_id: &str, new_name: &str) -> Result<()> {
+        let trimmed = new_name.trim();
+        if trimmed.is_empty() {
+            return Ok(());
+        }
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let ts = now_millis();
+        conn.execute(
+            "UPDATE playlists SET name = ?1, updated_at = ?2 WHERE id = ?3",
+            params![trimmed, ts, playlist_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_tracks_to_playlist(&self, playlist_id: &str, tracks: &[TrackRecord]) -> Result<()> {
+        if tracks.is_empty() {
+            return Ok(());
+        }
+        let mut conn = self.conn.lock().expect("db mutex poisoned");
+        let tx = conn.transaction()?;
+        let base_ts = now_millis();
+        for (idx, track) in tracks.iter().enumerate() {
+            tx.execute(
+                "INSERT OR REPLACE INTO playlist_tracks
+                 (playlist_id, track_id, bvid, aid, cid, title, subtitle, author, cover, duration, page, added_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    playlist_id,
+                    track.id,
+                    track.bvid,
+                    track.aid.map(|v| v as i64),
+                    track.cid as i64,
+                    track.title,
+                    track.subtitle,
+                    track.author,
+                    track.cover,
+                    track.duration as i64,
+                    track.page as i64,
+                    base_ts + idx as i64,
+                ],
+            )?;
+        }
+        tx.execute(
+            "UPDATE playlists SET updated_at = ?1 WHERE id = ?2",
+            params![base_ts, playlist_id],
+        )?;
+        tx.commit()?;
+        Ok(())
+    }
+
     pub fn add_track_to_playlist(&self, playlist_id: &str, track: &TrackRecord) -> Result<()> {
         let conn = self.conn.lock().expect("db mutex poisoned");
         let ts = now_millis();

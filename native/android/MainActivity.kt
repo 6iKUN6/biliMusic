@@ -10,6 +10,7 @@ import android.os.Build
 import android.os.Bundle
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.activity.OnBackPressedCallback
 import java.lang.ref.WeakReference
 
 class MainActivity : TauriActivity() {
@@ -44,6 +45,11 @@ class MainActivity : TauriActivity() {
                 requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1002)
             }
         }
+        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                dispatchWebBackOrMoveToBackground()
+            }
+        })
     }
 
     override fun onWebViewCreate(webView: WebView) {
@@ -52,8 +58,7 @@ class MainActivity : TauriActivity() {
         webView.addJavascriptInterface(AndroidMediaBridge(this), "BiliMusicAndroidMedia")
     }
 
-    @Deprecated("Deprecated in Java")
-    override fun onBackPressed() {
+    private fun dispatchWebBackOrMoveToBackground() {
         val wv = webViewRef?.get()
         if (wv == null) {
             moveTaskToBack(true)

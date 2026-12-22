@@ -14,7 +14,45 @@ import { biliApi } from '../lib/tauri';
 
 let latestPlayRequestSeq = 0;
 let relatedDebounceTimer: number | null = null;
+let persistStateTimer: number | null = null;
+let lastKnownPositionSec = 0;
 const relatedCache = new Map<string, Track[]>();
+
+export type SleepTimerState =
+  | null
+  | { mode: 'duration'; endAt: number }
+  | { mode: 'after_track' };
+
+interface PersistedPlaybackState {
+  queue: Track[];
+  currentIndex: number;
+  playMode: PlayMode;
+  volume: number;
+  playbackRate: number;
+  positionSec: number;
+}
+
+function schedulePersistPlaybackState(snapshot: PersistedPlaybackState) {
+  if (persistStateTimer !== null) {
+    window.clearTimeout(persistStateTimer);
+  }
+  persistStateTimer = window.setTimeout(() => {
+    persistStateTimer = null;
+    const trimmedQueue = snapshot.queue.slice(0, 120);
+    const boundedIndex =
+      snapshot.currentIndex >= 0 && snapshot.currentIndex < trimmedQueue.length
+        ? snapshot.currentIndex
+        : trimmedQueue.length > 0
+          ? 0
+          : -1;
+    const payload: PersistedPlaybackState = {
+      ...snapshot,
+      queue: trimmedQueue,
+      currentIndex: boundedIndex,
+    };
+    void biliApi.setSetting('last_playback_state', JSON.stringify(payload)).catch(() => {});
+  }, 600);
+}
 
 interface PlayerStore {
   // Queue & Playback
@@ -26,6 +64,9 @@ interface PlayerStore {
   qualityLabel: string;
   playMode: PlayMode;
   volume: number;
+  playbackRate: number;
+  sleepTimer: SleepTimerState;
+  savedPositionSec: number;
   error: string | null;
   queueSheetOpen: boolean;
   playerExpanded: boolean;
@@ -68,7 +109,9 @@ interface PlayerStore {
   loadPlaylists: () => Promise<void>;
   createPlaylist: (name: string, description?: string) => Promise<Playlist | null>;
   deletePlaylist: (playlistId: string) => Promise<void>;
+  renamePlaylist: (playlistId: string, name: string) => Promise<void>;
   addTrackToPlaylist: (playlistId: string, track: Track) => Promise<void>;
+  addTracksToPlaylist: (playlistId: string, tracks: Track[]) => Promise<void>;
   removeTrackFromPlaylist: (playlistId: string, trackId: string) => Promise<void>;
 
   // Favorite Artist actions
@@ -95,6 +138,12 @@ interface PlayerStore {
   setIsPlaying: (playing: boolean) => void;
   togglePlayMode: () => void;
   setVolume: (v: number) => void;
+  setPlaybackRate: (rate: number) => void;
+  setSleepTimerMinutes: (minutes: number | null) => void;
+  setSleepTimerAfterTrack: () => void;
+  clearSleepTimer: () => void;
+  persistPlaybackPosition: (sec: number) => void;
+  consumeSavedPosition: () => number | null;
   nextTrack: () => Promise<void>;
   prevTrack: () => Promise<void>;
   retryCurrentTrack: () => Promise<void>;
@@ -111,6 +160,9 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   qualityLabel: '',
   playMode: 'list',
   volume: 0.85,
+  playbackRate: 1,
+  sleepTimer: null,
+  savedPositionSec: 0,
   error: null,
   queueSheetOpen: false,
   playerExpanded: false,
@@ -143,6 +195,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         autoContinueSetting,
         autoSkipSetting,
         localCacheSetting,
+        lastPlaybackRaw,
       ] = await Promise.all([
         biliApi.getAuthUser().catch(() => null),
         biliApi.listPlaylists().catch(() => []),
@@ -152,8 +205,49 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         biliApi.getSetting('auto_continue_bili').catch(() => null),
         biliApi.getSetting('auto_skip_intro_outro').catch(() => null),
         biliApi.getSetting('local_audio_cache').catch(() => null),
+        biliApi.getSetting('last_playback_state').catch(() => null),
       ]);
-      set({
+
+      let restoredQueue: Track[] | undefined;
+      let restoredIndex: number | undefined;
+      let restoredMode: PlayMode | undefined;
+      let restoredVolume: number | undefined;
+      let restoredRate: number | undefined;
+      let restoredPositionSec = 0;
+
+      if (lastPlaybackRaw && get().queue.length === 0) {
+        try {
+          const parsed = JSON.parse(lastPlaybackRaw) as Partial<PersistedPlaybackState>;
+          if (Array.isArray(parsed.queue) && parsed.queue.length > 0) {
+            restoredQueue = parsed.queue.filter((t) => t && t.id && t.bvid);
+            if (restoredQueue.length > 0) {
+              const idx = typeof parsed.currentIndex === 'number' ? parsed.currentIndex : 0;
+              restoredIndex = idx >= 0 && idx < restoredQueue.length ? idx : 0;
+            }
+          }
+          if (
+            parsed.playMode === 'list' ||
+            parsed.playMode === 'single' ||
+            parsed.playMode === 'shuffle'
+          ) {
+            restoredMode = parsed.playMode;
+          }
+          if (typeof parsed.volume === 'number' && Number.isFinite(parsed.volume)) {
+            restoredVolume = Math.min(1, Math.max(0, parsed.volume));
+          }
+          if (typeof parsed.playbackRate === 'number' && parsed.playbackRate >= 0.5 && parsed.playbackRate <= 2.5) {
+            restoredRate = parsed.playbackRate;
+          }
+          if (typeof parsed.positionSec === 'number' && parsed.positionSec > 2) {
+            restoredPositionSec = parsed.positionSec;
+            lastKnownPositionSec = parsed.positionSec;
+          }
+        } catch {
+          // Ignore malformed persisted playback state
+        }
+      }
+
+      set((prev) => ({
         user,
         playlists,
         favoriteArtists,
@@ -162,8 +256,15 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         autoContinueBili: autoContinueSetting !== 'false',
         autoSkipIntroOutro: autoSkipSetting !== 'false',
         localAudioCache: localCacheSetting !== 'false',
+        queue: prev.queue.length === 0 && restoredQueue ? restoredQueue : prev.queue,
+        currentIndex:
+          prev.queue.length === 0 && restoredIndex !== undefined ? restoredIndex : prev.currentIndex,
+        playMode: restoredMode ?? prev.playMode,
+        volume: restoredVolume ?? prev.volume,
+        playbackRate: restoredRate ?? prev.playbackRate,
+        savedPositionSec: prev.queue.length === 0 ? restoredPositionSec : prev.savedPositionSec,
         authChecked: true,
-      });
+      }));
     } catch {
       set({ authChecked: true });
     }
@@ -298,9 +399,30 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     }
   },
 
+  renamePlaylist: async (playlistId, name) => {
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    try {
+      await biliApi.renamePlaylist(playlistId, trimmed);
+      await get().loadPlaylists();
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
   addTrackToPlaylist: async (playlistId, track) => {
     try {
       await biliApi.addTrackToPlaylist(playlistId, track);
+      await get().loadPlaylists();
+    } catch (err) {
+      set({ error: err instanceof Error ? err.message : String(err) });
+    }
+  },
+
+  addTracksToPlaylist: async (playlistId, tracks) => {
+    if (tracks.length === 0) return;
+    try {
+      await biliApi.addTracksToPlaylist(playlistId, tracks);
       await get().loadPlaylists();
     } catch (err) {
       set({ error: err instanceof Error ? err.message : String(err) });
@@ -458,21 +580,46 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     });
 
     try {
-      const meta = await biliApi.getAudioMeta(track.bvid, track.cid);
+      let resolvedTrack = track;
+      if (!resolvedTrack.cid || resolvedTrack.cid <= 0) {
+        const info = await biliApi.parseVideo(resolvedTrack.bvid);
+        if (requestSeq !== latestPlayRequestSeq) {
+          return;
+        }
+        const parsedTracks = videoInfoToTracks(info);
+        if (parsedTracks.length > 0) {
+          resolvedTrack = {
+            ...resolvedTrack,
+            aid: parsedTracks[0].aid ?? resolvedTrack.aid,
+            cid: parsedTracks[0].cid,
+            authorMid: parsedTracks[0].authorMid ?? resolvedTrack.authorMid,
+            duration: parsedTracks[0].duration || resolvedTrack.duration,
+          };
+          set((s) => {
+            const nextQueue = [...s.queue];
+            if (nextQueue[index]?.id === track.id) {
+              nextQueue[index] = resolvedTrack;
+            }
+            return { queue: nextQueue };
+          });
+        }
+      }
+
+      const meta = await biliApi.getAudioMeta(resolvedTrack.bvid, resolvedTrack.cid);
       if (requestSeq !== latestPlayRequestSeq) {
         return;
       }
       const separator = meta.streamUrl.includes('?') ? '&' : '?';
       set((state) => {
-        const existing = state.playHistory.find((item) => item.id === track.id);
+        const existing = state.playHistory.find((item) => item.id === resolvedTrack.id);
         const updatedItem: PlayHistoryItem = {
-          ...track,
+          ...resolvedTrack,
           playedAt: Date.now(),
           playCount: (existing?.playCount ?? 0) + 1,
         };
         const nextHistory = [
           updatedItem,
-          ...state.playHistory.filter((item) => item.id !== track.id),
+          ...state.playHistory.filter((item) => item.id !== resolvedTrack.id),
         ].slice(0, 100);
         return {
           streamUrl: `${meta.streamUrl}${separator}_t=${Date.now()}`,
@@ -483,10 +630,21 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         };
       });
 
-      void biliApi.recordPlayHistory(track).catch(() => {});
+      const snap = get();
+      lastKnownPositionSec = snap.savedPositionSec > 0 ? snap.savedPositionSec : 0;
+      schedulePersistPlaybackState({
+        queue: snap.queue,
+        currentIndex: index,
+        playMode: snap.playMode,
+        volume: snap.volume,
+        playbackRate: snap.playbackRate,
+        positionSec: lastKnownPositionSec,
+      });
 
-      if (user && syncBiliHistory && track.aid) {
-        void biliApi.reportPlayHistory(track.aid, track.cid, 0).catch(() => {});
+      void biliApi.recordPlayHistory(resolvedTrack).catch(() => {});
+
+      if (user && syncBiliHistory && resolvedTrack.aid) {
+        void biliApi.reportPlayHistory(resolvedTrack.aid, resolvedTrack.cid, 0).catch(() => {});
       }
 
       // Preload Bilibili related recommendations, official chapter segments, custom trim & next track URL
@@ -543,7 +701,8 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     }
   },
 
-  clearQueue: () =>
+  clearQueue: () => {
+    lastKnownPositionSec = 0;
     set({
       queue: [],
       currentIndex: -1,
@@ -551,7 +710,18 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       isPlaying: false,
       qualityLabel: '',
       relatedTracks: [],
-    }),
+      savedPositionSec: 0,
+    });
+    const s = get();
+    schedulePersistPlaybackState({
+      queue: [],
+      currentIndex: -1,
+      playMode: s.playMode,
+      volume: s.volume,
+      playbackRate: s.playbackRate,
+      positionSec: 0,
+    });
+  },
 
   setIsPlaying: (isPlaying) => set({ isPlaying }),
 
@@ -560,9 +730,84 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     const current = get().playMode;
     const next = order[(order.indexOf(current) + 1) % order.length];
     set({ playMode: next });
+    const s = get();
+    schedulePersistPlaybackState({
+      queue: s.queue,
+      currentIndex: s.currentIndex,
+      playMode: next,
+      volume: s.volume,
+      playbackRate: s.playbackRate,
+      positionSec: lastKnownPositionSec,
+    });
   },
 
-  setVolume: (volume) => set({ volume: Math.min(1, Math.max(0, volume)) }),
+  setVolume: (volume) => {
+    const clamped = Math.min(1, Math.max(0, volume));
+    set({ volume: clamped });
+    const s = get();
+    schedulePersistPlaybackState({
+      queue: s.queue,
+      currentIndex: s.currentIndex,
+      playMode: s.playMode,
+      volume: clamped,
+      playbackRate: s.playbackRate,
+      positionSec: lastKnownPositionSec,
+    });
+  },
+
+  setPlaybackRate: (rate) => {
+    const clamped = Math.min(2, Math.max(0.5, rate));
+    set({ playbackRate: clamped });
+    const s = get();
+    schedulePersistPlaybackState({
+      queue: s.queue,
+      currentIndex: s.currentIndex,
+      playMode: s.playMode,
+      volume: s.volume,
+      playbackRate: clamped,
+      positionSec: lastKnownPositionSec,
+    });
+  },
+
+  setSleepTimerMinutes: (minutes) => {
+    if (!minutes || minutes <= 0) {
+      set({ sleepTimer: null });
+      return;
+    }
+    set({ sleepTimer: { mode: 'duration', endAt: Date.now() + minutes * 60_000 } });
+  },
+
+  setSleepTimerAfterTrack: () => {
+    set({ sleepTimer: { mode: 'after_track' } });
+  },
+
+  clearSleepTimer: () => {
+    set({ sleepTimer: null });
+  },
+
+  persistPlaybackPosition: (sec) => {
+    if (!Number.isFinite(sec) || sec < 0) return;
+    lastKnownPositionSec = sec;
+    const s = get();
+    if (s.queue.length === 0 || s.currentIndex < 0) return;
+    schedulePersistPlaybackState({
+      queue: s.queue,
+      currentIndex: s.currentIndex,
+      playMode: s.playMode,
+      volume: s.volume,
+      playbackRate: s.playbackRate,
+      positionSec: Math.floor(sec),
+    });
+  },
+
+  consumeSavedPosition: () => {
+    const pos = get().savedPositionSec;
+    if (pos > 0) {
+      set({ savedPositionSec: 0 });
+      return pos;
+    }
+    return null;
+  },
 
   nextTrack: async () => {
     const { queue, currentIndex, playMode, autoContinueBili, playedBvids } = get();

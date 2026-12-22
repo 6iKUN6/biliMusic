@@ -4,9 +4,11 @@ import {
   ChevronDown,
   Disc3,
   ExternalLink,
+  Gauge,
   Image as ImageIcon,
   ListMusic,
   Maximize2,
+  MoreHorizontal,
   Pause,
   PictureInPicture2,
   Pin,
@@ -21,6 +23,7 @@ import {
   SkipForward,
   Sparkles,
   Star,
+  Timer,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -86,6 +89,8 @@ export function PlayerBar({
     qualityLabel,
     playMode,
     volume,
+    playbackRate,
+    sleepTimer,
     queueSheetOpen,
     playerExpanded: expanded,
     autoSkipIntroOutro,
@@ -101,10 +106,17 @@ export function PlayerBar({
     togglePlayMode,
     toggleFavoriteArtist,
     setVolume,
+    setPlaybackRate,
+    setSleepTimerMinutes,
+    setSleepTimerAfterTrack,
+    clearSleepTimer,
+    persistPlaybackPosition,
+    consumeSavedPosition,
     setCurrentTrackTrim,
     clearCurrentTrackTrim,
     refreshRelatedForCurrent,
     addTracks,
+    playTrackAt,
     nextTrack,
     prevTrack,
     retryCurrentTrack,
@@ -119,21 +131,27 @@ export function PlayerBar({
   const [muted, setMuted] = useState(false);
   const [skipNotice, setSkipNotice] = useState<string | null>(null);
   const [swipeY, setSwipeY] = useState(0);
+  const [swipeX, setSwipeX] = useState(0);
   const [swipingDown, setSwipingDown] = useState(false);
+  const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
+  const lastPersistTimeRef = useRef<number>(0);
   const expandedBodyRef = useRef<HTMLDivElement>(null);
   const swipeTouchRef = useRef<{
     startX: number;
     startY: number;
     startTime: number;
-    axis: 'none' | 'y' | 'other';
+    canPullDown: boolean;
+    canEdgeSwipe: boolean;
+    axis: 'none' | 'y' | 'x' | 'other';
   } | null>(null);
 
   const handlePlayerTouchStart = (e: TouchEvent<HTMLDivElement>) => {
     const t = e.touches[0];
     if (!t) return;
-    // Only allow pull-down dismiss when the scrollable body is at the very top
     const scrollTop = expandedBodyRef.current?.scrollTop ?? 0;
-    if (scrollTop > 4) {
+    const canPullDown = scrollTop <= 4;
+    const canEdgeSwipe = t.clientX <= 52;
+    if (!canPullDown && !canEdgeSwipe) {
       swipeTouchRef.current = null;
       return;
     }
@@ -141,6 +159,8 @@ export function PlayerBar({
       startX: t.clientX,
       startY: t.clientY,
       startTime: performance.now(),
+      canPullDown,
+      canEdgeSwipe,
       axis: 'none',
     };
   };
@@ -152,10 +172,13 @@ export function PlayerBar({
     const dx = t.clientX - st.startX;
     const dy = t.clientY - st.startY;
     if (st.axis === 'none') {
-      if (dy > 12 && dy > Math.abs(dx) * 1.25) {
+      if (st.canEdgeSwipe && dx > 12 && dx > Math.abs(dy) * 1.2) {
+        st.axis = 'x';
+        setSwipingDown(true);
+      } else if (st.canPullDown && dy > 12 && dy > Math.abs(dx) * 1.25) {
         st.axis = 'y';
         setSwipingDown(true);
-      } else if (Math.abs(dx) > 12 || dy < -10) {
+      } else if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
         st.axis = 'other';
         return;
       } else {
@@ -164,25 +187,31 @@ export function PlayerBar({
     }
     if (st.axis === 'y') {
       setSwipeY(Math.max(0, dy));
+    } else if (st.axis === 'x') {
+      setSwipeX(Math.max(0, dx));
     }
   };
 
   const handlePlayerTouchEnd = () => {
     const st = swipeTouchRef.current;
     swipeTouchRef.current = null;
-    if (!st || st.axis !== 'y') {
+    if (!st || (st.axis !== 'y' && st.axis !== 'x')) {
       setSwipingDown(false);
       setSwipeY(0);
+      setSwipeX(0);
       return;
     }
     const elapsed = Math.max(1, performance.now() - st.startTime);
-    const velocity = swipeY / elapsed;
+    const dist = st.axis === 'x' ? swipeX : swipeY;
+    const velocity = dist / elapsed;
     setSwipingDown(false);
-    if (swipeY > 105 || velocity > 0.5) {
-      setSwipeY(0);
+    setSwipeY(0);
+    setSwipeX(0);
+    if (
+      (st.axis === 'x' && (dist > 80 || velocity > 0.45)) ||
+      (st.axis === 'y' && (dist > 105 || velocity > 0.5))
+    ) {
       setExpanded(false);
-    } else {
-      setSwipeY(0);
     }
   };
   const [artStyle, setArtStyle] = useState<'vinyl' | 'cover'>(() => {
@@ -302,9 +331,43 @@ export function PlayerBar({
     });
   }, [currentTrack, nextTrack, prevTrack]);
 
+  // Sync playback rate to HTMLAudioElement
+  useEffect(() => {
+    if (audioRef.current) {
+      audioRef.current.playbackRate = playbackRate;
+    }
+  }, [playbackRate, streamUrl]);
+
+  // Sleep timer countdown
+  useEffect(() => {
+    if (!sleepTimer || sleepTimer.mode !== 'duration') {
+      setSleepRemainingSec(null);
+      return;
+    }
+    const tick = () => {
+      const remain = Math.max(0, Math.ceil((sleepTimer.endAt - Date.now()) / 1000));
+      setSleepRemainingSec(remain);
+      if (remain <= 0) {
+        audioRef.current?.pause();
+        setIsPlaying(false);
+        clearSleepTimer();
+        setSkipNotice('睡眠定时已到，已暂停播放');
+      }
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [sleepTimer, clearSleepTimer, setIsPlaying]);
+
   const handleTogglePlay = () => {
     const audio = audioRef.current;
-    if (!audio || !streamUrl) return;
+    if (!audio) return;
+    if (!streamUrl) {
+      if (currentIndex >= 0 && currentTrack) {
+        void playTrackAt(currentIndex);
+      }
+      return;
+    }
     if (audio.paused) {
       void audio.play().catch((err: unknown) => {
         setIsPlaying(false);
@@ -389,6 +452,13 @@ export function PlayerBar({
   };
 
   const handleEnded = () => {
+    if (sleepTimer?.mode === 'after_track') {
+      audioRef.current?.pause();
+      setIsPlaying(false);
+      clearSleepTimer();
+      setSkipNotice('本首已播完，睡眠定时已暂停');
+      return;
+    }
     const audio = audioRef.current;
     if (playMode === 'single' && audio) {
       skippedRef.current.clear();
@@ -401,6 +471,12 @@ export function PlayerBar({
 
   const handleTimeUpdate = (time: number) => {
     setCurrentTime(time);
+
+    const nowMs = Date.now();
+    if (nowMs - lastPersistTimeRef.current >= 5000 && time > 1) {
+      lastPersistTimeRef.current = nowMs;
+      persistPlaybackPosition(time);
+    }
 
     if (!autoSkipIntroOutro || !audioRef.current) return;
     const total = audioRef.current.duration || currentTrack?.duration || 0;
@@ -516,8 +592,10 @@ export function PlayerBar({
       onLoadedMetadata={(e) => {
         const dur = e.currentTarget.duration;
         setDuration(dur);
-        if (pendingResumeTimeRef.current !== null && Number.isFinite(dur) && dur > 0) {
-          const resumeAt = Math.min(pendingResumeTimeRef.current, Math.max(0, dur - 1));
+        e.currentTarget.playbackRate = playbackRate;
+        const savedPos = pendingResumeTimeRef.current ?? consumeSavedPosition();
+        if (savedPos !== null && Number.isFinite(dur) && dur > 0) {
+          const resumeAt = Math.min(savedPos, Math.max(0, dur - 1));
           pendingResumeTimeRef.current = null;
           e.currentTarget.currentTime = resumeAt;
           setCurrentTime(resumeAt);
@@ -703,8 +781,16 @@ export function PlayerBar({
           onTouchEnd={handlePlayerTouchEnd}
           onTouchCancel={handlePlayerTouchEnd}
           style={{
-            transform: swipeY > 0 ? `translate3d(0, ${swipeY}px, 0)` : undefined,
-            borderRadius: swipeY > 0 ? `${Math.min(28, swipeY * 0.2)}px` : undefined,
+            transform:
+              swipeX > 0
+                ? `translate3d(${swipeX}px, 0, 0)`
+                : swipeY > 0
+                  ? `translate3d(0, ${swipeY}px, 0)`
+                  : undefined,
+            borderRadius:
+              swipeY > 0 || swipeX > 0
+                ? `${Math.min(28, Math.max(swipeY, swipeX) * 0.2)}px`
+                : undefined,
             transition: swipingDown
               ? 'none'
               : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 280ms ease',
@@ -806,6 +892,22 @@ export function PlayerBar({
               >
                 <ListMusic className="h-5 w-5" />
               </IconButton>
+              <Tooltip content="更多工具（倍速 / 睡眠定时 / 裁剪）">
+                <IconButton
+                  size="md"
+                  active={
+                    trimPanelOpen ||
+                    playbackRate !== 1 ||
+                    sleepTimer !== null ||
+                    currentTrim?.startSec != null ||
+                    currentTrim?.endSec != null
+                  }
+                  onClick={() => setTrimPanelOpen(true)}
+                  aria-label="更多播放工具"
+                >
+                  <MoreHorizontal className="h-5 w-5" />
+                </IconButton>
+              </Tooltip>
             </div>
           </header>
 
@@ -992,45 +1094,98 @@ export function PlayerBar({
                 </IconButton>
               </div>
 
-              {/* Compact Scissors Toggle (opens trim modal) */}
-              <div className="mt-4 flex w-full justify-center">
-                <Tooltip content="单曲片头/片尾裁剪（起点 / 终点）">
-                  <button
-                    type="button"
-                    onClick={() => setTrimPanelOpen(true)}
-                    aria-label="单曲裁剪"
-                    className={`relative inline-flex h-8 w-8 items-center justify-center rounded-full border transition-colors cursor-pointer ${
-                      trimPanelOpen ||
-                      currentTrim?.startSec != null ||
-                      currentTrim?.endSec != null
-                        ? 'border-[var(--bm-brand)]/40 bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]'
-                        : 'border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/70 text-[var(--bm-text-muted)] hover:text-[var(--bm-text-primary)]'
-                    }`}
-                  >
-                    <Scissors className="h-3.5 w-3.5" strokeWidth={2} />
-                    {(currentTrim?.startSec != null || currentTrim?.endSec != null) && (
-                      <span className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-[var(--bm-brand)]" />
-                    )}
-                  </button>
-                </Tooltip>
-              </div>
-
               <Modal
                 open={trimPanelOpen}
                 onClose={() => setTrimPanelOpen(false)}
-                title="单曲片头 / 片尾裁剪"
-                className="max-w-xs"
+                title="播放工具"
+                className="max-w-sm"
               >
                 <div className="space-y-4">
-                  <div className="rounded-xl border border-[var(--bm-border)] bg-[var(--bm-bg-surface)] px-3.5 py-2.5 text-xs text-[var(--bm-text-secondary)] space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-[var(--bm-text-muted)]">当前播放位置</span>
-                      <span className="font-semibold tabular-nums text-[var(--bm-text-primary)]">
-                        {formatDuration(displayTime)} / {formatDuration(effectiveDuration)}
+                  {/* Playback Speed */}
+                  <div className="space-y-2">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--bm-text-primary)]">
+                        <Gauge className="h-3.5 w-3.5 text-[var(--bm-brand)]" />
+                        播放倍速
+                      </span>
+                      <span className="tabular-nums font-medium text-[var(--bm-brand)]">
+                        {playbackRate}x
                       </span>
                     </div>
-                    <div className="flex items-center justify-between">
-                      <span className="text-[var(--bm-text-muted)]">已设起点 / 终点</span>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[0.75, 1, 1.25, 1.5, 2].map((rate) => (
+                        <button
+                          key={rate}
+                          type="button"
+                          onClick={() => setPlaybackRate(rate)}
+                          className={`rounded-xl py-1.5 text-xs font-medium tabular-nums transition-colors cursor-pointer ${
+                            playbackRate === rate
+                              ? 'bg-[var(--bm-brand)] text-white shadow-sm'
+                              : 'border border-[var(--bm-border)] bg-[var(--bm-bg-surface)] text-[var(--bm-text-secondary)] hover:text-[var(--bm-text-primary)]'
+                          }`}
+                        >
+                          {rate}x
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Sleep Timer */}
+                  <div className="space-y-2 border-t border-[var(--bm-border)] pt-3.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--bm-text-primary)]">
+                        <Timer className="h-3.5 w-3.5 text-[var(--bm-brand)]" />
+                        睡眠定时
+                      </span>
+                      <span className="tabular-nums text-[var(--bm-brand)]">
+                        {sleepTimer?.mode === 'after_track'
+                          ? '本首播完后暂停'
+                          : sleepRemainingSec !== null
+                            ? `剩余 ${formatDuration(sleepRemainingSec)}`
+                            : '未开启'}
+                      </span>
+                    </div>
+                    <div className="grid grid-cols-5 gap-1.5">
+                      {[
+                        { label: '关闭', val: 0 },
+                        { label: '15分', val: 15 },
+                        { label: '30分', val: 30 },
+                        { label: '60分', val: 60 },
+                        { label: '本首', val: -1 },
+                      ].map((opt) => {
+                        const active =
+                          (opt.val === 0 && sleepTimer === null) ||
+                          (opt.val === -1 && sleepTimer?.mode === 'after_track') ||
+                          (opt.val > 0 && sleepTimer?.mode === 'duration');
+                        return (
+                          <button
+                            key={opt.label}
+                            type="button"
+                            onClick={() => {
+                              if (opt.val === 0) clearSleepTimer();
+                              else if (opt.val === -1) setSleepTimerAfterTrack();
+                              else setSleepTimerMinutes(opt.val);
+                            }}
+                            className={`rounded-xl py-1.5 text-xs font-medium transition-colors cursor-pointer ${
+                              active && opt.val !== 0
+                                ? 'bg-[var(--bm-brand)] text-white shadow-sm'
+                                : 'border border-[var(--bm-border)] bg-[var(--bm-bg-surface)] text-[var(--bm-text-secondary)] hover:text-[var(--bm-text-primary)]'
+                            }`}
+                          >
+                            {opt.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Custom Intro / Outro Trim */}
+                  <div className="space-y-2.5 border-t border-[var(--bm-border)] pt-3.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="inline-flex items-center gap-1.5 font-semibold text-[var(--bm-text-primary)]">
+                        <Scissors className="h-3.5 w-3.5 text-[var(--bm-brand)]" />
+                        单曲片头 / 片尾裁剪
+                      </span>
                       <span className="tabular-nums text-[var(--bm-brand)] font-medium">
                         {currentTrim?.startSec != null
                           ? formatDuration(currentTrim.startSec)
@@ -1041,23 +1196,28 @@ export function PlayerBar({
                           : '结尾'}
                       </span>
                     </div>
-                  </div>
+                    <div className="rounded-xl border border-[var(--bm-border)] bg-[var(--bm-bg-surface)] px-3 py-2 text-xs text-[var(--bm-text-secondary)] flex items-center justify-between">
+                      <span className="text-[var(--bm-text-muted)]">当前播放位置</span>
+                      <span className="font-semibold tabular-nums text-[var(--bm-text-primary)]">
+                        {formatDuration(displayTime)} / {formatDuration(effectiveDuration)}
+                      </span>
+                    </div>
 
-                  <div className="grid grid-cols-2 gap-2">
-                    <Button
-                      size="sm"
-                      variant="soft"
-                      onClick={() =>
-                        void setCurrentTrackTrim(
-                          Math.floor(displayTime),
-                          currentTrim?.endSec ?? null,
-                        )
-                      }
-                    >
-                      设为起点
-                    </Button>
-                    <Button
-                      size="sm"
+                    <div className="grid grid-cols-2 gap-2">
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        onClick={() =>
+                          void setCurrentTrackTrim(
+                            Math.floor(displayTime),
+                            currentTrim?.endSec ?? null,
+                          )
+                        }
+                      >
+                        设为起点
+                      </Button>
+                      <Button
+                        size="sm"
                       variant="soft"
                       onClick={() =>
                         void setCurrentTrackTrim(
@@ -1087,6 +1247,7 @@ export function PlayerBar({
                     <Button size="sm" variant="primary" onClick={() => setTrimPanelOpen(false)}>
                       完成
                     </Button>
+                  </div>
                   </div>
                 </div>
               </Modal>

@@ -368,6 +368,30 @@ fn delete_playlist(playlist_id: String, state: State<'_, AppState>) -> Result<()
 }
 
 #[tauri::command]
+fn rename_playlist(
+    playlist_id: String,
+    name: String,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .db
+        .rename_playlist(&playlist_id, &name)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn add_tracks_to_playlist(
+    playlist_id: String,
+    tracks: Vec<TrackRecord>,
+    state: State<'_, AppState>,
+) -> Result<(), String> {
+    state
+        .db
+        .add_tracks_to_playlist(&playlist_id, &tracks)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn add_track_to_playlist(
     playlist_id: String,
     track: TrackRecord,
@@ -1131,7 +1155,9 @@ pub fn run() {
             list_playlists,
             create_playlist,
             delete_playlist,
+            rename_playlist,
             add_track_to_playlist,
+            add_tracks_to_playlist,
             remove_track_from_playlist,
             get_setting,
             set_setting,

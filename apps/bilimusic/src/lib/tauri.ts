@@ -84,8 +84,12 @@ export const biliApi = {
   createPlaylist: (name: string, description?: string) =>
     invoke<Playlist>('create_playlist', { name, description }),
   deletePlaylist: (playlistId: string) => invoke<void>('delete_playlist', { playlistId }),
+  renamePlaylist: (playlistId: string, name: string) =>
+    invoke<void>('rename_playlist', { playlistId, name }),
   addTrackToPlaylist: (playlistId: string, track: Track) =>
     invoke<void>('add_track_to_playlist', { playlistId, track }),
+  addTracksToPlaylist: (playlistId: string, tracks: Track[]) =>
+    invoke<void>('add_tracks_to_playlist', { playlistId, tracks }),
   removeTrackFromPlaylist: (playlistId: string, trackId: string) =>
     invoke<void>('remove_track_from_playlist', { playlistId, trackId }),
   getSetting: (key: string) => invoke<string | null>('get_setting', { key }),

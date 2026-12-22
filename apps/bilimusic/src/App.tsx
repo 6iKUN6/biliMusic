@@ -1,8 +1,9 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type TouchEvent } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import {
   Clock,
   Disc3,
+  Download,
   FolderHeart,
   Heart,
   Link2,
@@ -10,6 +11,7 @@ import {
   LogIn,
   LogOut,
   Music2,
+  Pencil,
   Play,
   Plus,
   RefreshCw,
@@ -40,6 +42,7 @@ import {
   DetailHeroSkeleton,
   EmptyState,
   IconButton,
+  Modal,
   PlayingEqualizer,
   Tooltip,
   TrackListSkeleton,
@@ -84,13 +87,16 @@ export function App() {
     playerExpanded,
     bootstrap,
     logout,
+    createPlaylist,
     deletePlaylist,
+    renamePlaylist,
     toggleFavoriteArtist,
     syncFavoriteArtistProfile,
     removePlayHistoryItem,
     clearPlayHistory,
     addTracks,
     addTrackToPlaylist,
+    addTracksToPlaylist,
     removeTrackFromPlaylist,
     addVideoToPlaylistByBvid,
     playVideoByBvid,
@@ -446,6 +452,18 @@ export function App() {
   );
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [playlistFilter, setPlaylistFilter] = useState('');
+  const [renameModalOpen, setRenameModalOpen] = useState(false);
+  const [renameInput, setRenameInput] = useState('');
+  const [importingFavFolder, setImportingFavFolder] = useState(false);
+  const [searchSwipeX, setSearchSwipeX] = useState(0);
+  const [searchSwiping, setSearchSwiping] = useState(false);
+  const searchTouchRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: 'none' | 'x' | 'y';
+  } | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -456,6 +474,106 @@ export function App() {
       setToastMessage(null);
       toastTimerRef.current = null;
     }, 1800);
+  };
+
+  useEffect(() => {
+    setPlaylistFilter('');
+  }, [view.type, view.type === 'playlist' ? view.playlistId : '']);
+
+  const exitSearchResults = () => {
+    setSearchResults([]);
+    setSearchKeyword('');
+    setSearchPage(1);
+    setHasMoreSearch(false);
+    setQueryInput('');
+  };
+
+  const handleSearchTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    const t = e.touches[0];
+    if (!t || t.clientX > 52) {
+      searchTouchRef.current = null;
+      return;
+    }
+    searchTouchRef.current = {
+      startX: t.clientX,
+      startY: t.clientY,
+      startTime: performance.now(),
+      axis: 'none',
+    };
+  };
+
+  const handleSearchTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const st = searchTouchRef.current;
+    const t = e.touches[0];
+    if (!st || !t) return;
+    const dx = t.clientX - st.startX;
+    const dy = t.clientY - st.startY;
+    if (st.axis === 'none') {
+      if (dx > 10 && dx > Math.abs(dy) * 1.2) {
+        st.axis = 'x';
+        setSearchSwiping(true);
+      } else if (Math.abs(dy) > 10) {
+        st.axis = 'y';
+        return;
+      } else {
+        return;
+      }
+    }
+    if (st.axis === 'x') {
+      setSearchSwipeX(Math.max(0, Math.min(180, dx)));
+    }
+  };
+
+  const handleSearchTouchEnd = () => {
+    const st = searchTouchRef.current;
+    searchTouchRef.current = null;
+    if (!st || st.axis !== 'x') {
+      setSearchSwiping(false);
+      setSearchSwipeX(0);
+      return;
+    }
+    const elapsed = Math.max(1, performance.now() - st.startTime);
+    const velocity = searchSwipeX / elapsed;
+    const dist = searchSwipeX;
+    setSearchSwiping(false);
+    setSearchSwipeX(0);
+    if (dist > 72 || velocity > 0.45) {
+      exitSearchResults();
+    }
+  };
+
+  const handleImportFavFolderToLocal = async () => {
+    if (importingFavFolder || favMedias.length === 0) return;
+    const activeFolder = favFolders.find((f) => f.id === activeFolderId);
+    const folderName = activeFolder?.title?.trim() || 'B站收藏夹';
+    setImportingFavFolder(true);
+    try {
+      const existing = playlists.find((p) => p.name === folderName);
+      const target =
+        existing ??
+        (await createPlaylist(folderName, `从 B站收藏夹「${folderName}」导入`));
+      if (!target) {
+        showToast('创建本地歌单失败');
+        return;
+      }
+      const tracksToImport: Track[] = favMedias.map((m) => ({
+        id: `${m.bvid}_0`,
+        bvid: m.bvid,
+        aid: m.aid,
+        cid: 0,
+        title: m.title,
+        author: m.author,
+        authorMid: m.authorMid,
+        cover: m.cover,
+        duration: m.duration,
+        page: 1,
+      }));
+      await addTracksToPlaylist(target.id, tracksToImport);
+      showToast(`已导入 ${tracksToImport.length} 首到「${target.name}」`);
+      setView({ type: 'playlist', playlistId: target.id });
+    } finally {
+      setImportingFavFolder(false);
+    }
   };
 
   const handleToggleFavoriteTrack = async (track: Track) => {
@@ -839,7 +957,24 @@ export function App() {
                   <TrackListSkeleton rows={8} />
                 </div>
               ) : searchResults.length > 0 ? (
-                <div className="space-y-3">
+                <div
+                  onTouchStart={handleSearchTouchStart}
+                  onTouchMove={handleSearchTouchMove}
+                  onTouchEnd={handleSearchTouchEnd}
+                  onTouchCancel={handleSearchTouchEnd}
+                  style={
+                    searchSwipeX > 0 || searchSwiping
+                      ? {
+                          transform: `translate3d(${searchSwipeX}px, 0, 0)`,
+                          opacity: Math.max(0.65, 1 - searchSwipeX / 360),
+                          transition: searchSwiping
+                            ? 'none'
+                            : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
+                        }
+                      : undefined
+                  }
+                  className="space-y-3"
+                >
                   <div className="flex items-center justify-between px-1">
                     <div className="flex items-center gap-2">
                       <h2 className="text-[15px] font-bold text-[var(--bm-text-primary)]">
@@ -849,17 +984,7 @@ export function App() {
                         {searchResults.length} 条
                       </span>
                     </div>
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => {
-                        setSearchResults([]);
-                        setSearchKeyword('');
-                        setSearchPage(1);
-                        setHasMoreSearch(false);
-                        setQueryInput('');
-                      }}
-                    >
+                    <Button variant="ghost" size="sm" onClick={exitSearchResults}>
                       返回每日推荐
                     </Button>
                   </div>
@@ -1306,23 +1431,37 @@ export function App() {
                 </div>
               ) : (
                 <div className="space-y-4">
-                  <div className="flex items-center gap-2 overflow-x-auto pb-1">
-                    {favFolders.map((folder) => {
-                      const active = folder.id === activeFolderId;
-                      return (
-                        <button
-                          key={folder.id}
-                          onClick={() => setActiveFolderId(folder.id)}
-                          className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
-                            active
-                              ? 'bg-[var(--bm-brand)] text-white shadow-[var(--bm-shadow-brand)]'
-                              : 'bg-[var(--bm-bg-subtle)] text-[var(--bm-text-secondary)] hover:bg-[var(--bm-bg-hover)]'
-                          }`}
-                        >
-                          {folder.title} ({folder.mediaCount})
-                        </button>
-                      );
-                    })}
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 flex-1 items-center gap-2 overflow-x-auto pb-1">
+                      {favFolders.map((folder) => {
+                        const active = folder.id === activeFolderId;
+                        return (
+                          <button
+                            key={folder.id}
+                            onClick={() => setActiveFolderId(folder.id)}
+                            className={`shrink-0 rounded-full px-3.5 py-1.5 text-xs font-medium transition-all cursor-pointer ${
+                              active
+                                ? 'bg-[var(--bm-brand)] text-white shadow-[var(--bm-shadow-brand)]'
+                                : 'bg-[var(--bm-bg-subtle)] text-[var(--bm-text-secondary)] hover:bg-[var(--bm-bg-hover)]'
+                            }`}
+                          >
+                            {folder.title} ({folder.mediaCount})
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {favMedias.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant="soft"
+                        loading={importingFavFolder}
+                        icon={<Download className="h-3.5 w-3.5" />}
+                        onClick={() => void handleImportFavFolderToLocal()}
+                        className="shrink-0"
+                      >
+                        整夹导入
+                      </Button>
+                    )}
                   </div>
 
                   {loadingFavs ? (
@@ -1476,7 +1615,7 @@ export function App() {
                       <p className="mt-0.5 text-xs text-[var(--bm-text-muted)]">
                         共 {activePlaylist.tracks.length} 首
                       </p>
-                      <div className="mt-3 flex items-center gap-2">
+                      <div className="mt-3 flex flex-wrap items-center gap-2">
                         <Button
                           size="sm"
                           disabled={activePlaylist.tracks.length === 0}
@@ -1484,6 +1623,17 @@ export function App() {
                           onClick={() => void addTracks(activePlaylist.tracks, true)}
                         >
                           播放全部
+                        </Button>
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          icon={<Pencil className="h-3.5 w-3.5" />}
+                          onClick={() => {
+                            setRenameInput(activePlaylist.name);
+                            setRenameModalOpen(true);
+                          }}
+                        >
+                          重命名
                         </Button>
                         {activePlaylist.id !== 'favorites' && (
                           <Button
@@ -1503,6 +1653,29 @@ export function App() {
                   </div>
                 </div>
 
+                {activePlaylist.tracks.length > 0 && (
+                  <div className="relative">
+                    <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--bm-text-muted)]" />
+                    <input
+                      type="text"
+                      value={playlistFilter}
+                      onChange={(e) => setPlaylistFilter(e.target.value)}
+                      placeholder="在当前歌单内筛选歌名或 UP 主..."
+                      className="h-9 w-full rounded-xl border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)] pl-8 pr-8 text-xs text-[var(--bm-text-primary)] placeholder:text-[var(--bm-text-muted)] focus:border-[var(--bm-brand)] focus:outline-none"
+                    />
+                    {playlistFilter && (
+                      <button
+                        type="button"
+                        onClick={() => setPlaylistFilter('')}
+                        aria-label="清除筛选"
+                        className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[var(--bm-text-muted)] hover:text-[var(--bm-text-primary)] cursor-pointer"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                )}
+
                 {activePlaylist.tracks.length === 0 ? (
                   <EmptyState
                     icon={<Music2 className="h-6 w-6" strokeWidth={1.8} />}
@@ -1520,7 +1693,16 @@ export function App() {
                   />
                 ) : (
                   <div className="space-y-0.5">
-                    {activePlaylist.tracks.map((track, idx) => {
+                    {activePlaylist.tracks
+                      .filter((track) => {
+                        const kw = playlistFilter.trim().toLowerCase();
+                        if (!kw) return true;
+                        return (
+                          track.title.toLowerCase().includes(kw) ||
+                          track.author.toLowerCase().includes(kw)
+                        );
+                      })
+                      .map((track, idx) => {
                       const active = currentTrack?.id === track.id;
                       return (
                         <TrackContextMenu
@@ -1862,6 +2044,46 @@ export function App() {
         onClose={() => setCreatePlaylistOpen(false)}
         onCreated={(playlistId) => setView({ type: 'playlist', playlistId })}
       />
+      <Modal
+        open={renameModalOpen}
+        onClose={() => setRenameModalOpen(false)}
+        title="重命名歌单"
+        className="max-w-xs"
+      >
+        <div className="space-y-4">
+          <input
+            type="text"
+            value={renameInput}
+            onChange={(e) => setRenameInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && activePlaylist && renameInput.trim()) {
+                void renamePlaylist(activePlaylist.id, renameInput.trim());
+                setRenameModalOpen(false);
+                showToast('歌单已重命名');
+              }
+            }}
+            placeholder="输入新的歌单名称"
+            className="h-10 w-full rounded-xl border border-[var(--bm-border)] bg-[var(--bm-bg-subtle)] px-3 text-sm text-[var(--bm-text-primary)] focus:border-[var(--bm-brand)] focus:outline-none"
+          />
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setRenameModalOpen(false)}>
+              取消
+            </Button>
+            <Button
+              size="sm"
+              disabled={!renameInput.trim() || !activePlaylist}
+              onClick={() => {
+                if (!activePlaylist || !renameInput.trim()) return;
+                void renamePlaylist(activePlaylist.id, renameInput.trim());
+                setRenameModalOpen(false);
+                showToast('歌单已重命名');
+              }}
+            >
+              保存
+            </Button>
+          </div>
+        </div>
+      </Modal>
       <UpdateModal
         open={updateModalOpen}
         onClose={() => setUpdateModalOpen(false)}
