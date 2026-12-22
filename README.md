@@ -12,7 +12,7 @@
 <p align="center">
   <a href="https://github.com/6iKUN6/biliMusic/releases"><img src="https://img.shields.io/github/v/release/6iKUN6/biliMusic?include_prereleases&color=fb7299&label=Download" alt="Download Latest Release" /></a>
   <a href="./LICENSE"><img src="https://img.shields.io/badge/license-MIT-fb7299.svg" alt="MIT License" /></a>
-  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20iOS%20%7C%20Android-fb7299.svg" alt="Platforms" />
+  <img src="https://img.shields.io/badge/platform-macOS%20%7C%20Windows%20%7C%20Linux%20%7C%20iOS%20%7C%20Android-fb7299.svg" alt="Platforms" />
   <img src="https://img.shields.io/badge/stack-Tauri%20v2%20%2B%20React%20%2B%20Rust-18191c.svg" alt="Tech Stack" />
 </p>
 
@@ -37,6 +37,7 @@ brew install --cask --no-quarantine 6iKUN6/tap/bilimusic
 | :--- | :--- | :--- |
 | **macOS** (Apple Silicon / Intel) | Homebrew（推荐）或 [Releases 下载 `.dmg`](https://github.com/6iKUN6/biliMusic/releases) | M 系列芯片选 `aarch64.dmg`，Intel 选 `x64.dmg`；手动下载首次打开见下方说明 |
 | **Windows** (x64) | [前往 Releases 下载 `.exe` / `.msi`](https://github.com/6iKUN6/biliMusic/releases) | 无边框自绘窗口控制按钮；首次运行若弹出 SmartScreen 提示，点「更多信息 → 仍要运行」 |
+| **Linux** (x64) | [前往 Releases 下载 `.deb` / `.rpm` / `.AppImage`](https://github.com/6iKUN6/biliMusic/releases) | 社区测试版；`.deb` / `.rpm` 已声明 GStreamer AAC 解码依赖，AppImage 需系统已装 `gstreamer1.0-libav` |
 | **Android** (ARM64) | [前往 Releases 下载 `.apk`](https://github.com/6iKUN6/biliMusic/releases) | 下载后直接安装（需允许安装未知来源应用） |
 | **iOS** (iPhone / iPad) | [前往 Releases 下载未签名 `.ipa`](https://github.com/6iKUN6/biliMusic/releases) | 需使用 TrollStore / SideStore / AltStore / Sideloadly 侧载安装，详见下方说明 |
 

@@ -299,9 +299,54 @@ jobs:
           ls -lh "$OUT_IPA"
           gh release upload "$TARGET_TAG" "$OUT_IPA" --clobber
 
+  publish-linux:
+    name: Build Desktop (Linux x64)
+    needs: publish-desktop
+    runs-on: ubuntu-22.04
+    continue-on-error: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Linux system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf libssl-dev libgtk-3-dev
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust stable
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build Linux bundles (.deb / .rpm / .AppImage) and upload to Release
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/bilimusic
+          tagName: ${{ github.ref_name }}
+          releaseName: 'BiliMusic ${{ github.ref_name }}'
+          releaseBody: 'See [CHANGELOG.md](./CHANGELOG.md) for details.'
+          releaseDraft: true
+          prerelease: false
+
   finalize-release:
     name: Publish Release & Sync Homebrew Tap
-    needs: [publish-desktop, publish-android, publish-web-bundle, publish-ios]
+    needs: [publish-desktop, publish-android, publish-web-bundle, publish-ios, publish-linux]
     runs-on: ubuntu-latest
 
     steps:

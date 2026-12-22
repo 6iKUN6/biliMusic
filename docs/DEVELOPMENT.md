@@ -90,6 +90,7 @@ pnpm --filter @bili-music/app build
 3. GitHub Actions（`.github/workflows/release.yml`）会自动构建并上传：
    - **macOS**：`aarch64.dmg` + `x64.dmg`
    - **Windows**：`x64-setup.exe` + `x64_en-US.msi`
+   - **Linux**：`amd64.deb` + `.rpm` + `.AppImage`（在 `ubuntu-22.04` 构建以兼容更低 glibc，独立容错不阻塞主发布）
    - **Android**：已 `zipalign` + `apksigner` 签名的 `android-arm64.apk`
    - **iOS**：未签名的 `ios-arm64-unsigned.ipa`（供 TrollStore / SideStore / AltStore 侧载，独立容错不阻塞主发布）
    - **热更新包**：`web-bundle.tar.gz` + `update.json`

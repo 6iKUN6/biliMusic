@@ -2,6 +2,22 @@
 
 All notable changes to **BiliMusic** will be documented in this file.
 
+## [0.2.0] - 2026-12-22
+
+### Added
+- **LAN Multi-Device Sync (4-Digit Code + QR)**: Added zero-server local Wi-Fi sync with an ephemeral Axum server, UDP 4-digit pairing code auto-discovery, and QR code fallback to merge playlists, favorite artists, play history, track trims, and settings across devices (excludes Bilibili login cookies for safety).
+- **Local Play History ("最近播放")**: Added SQLite `play_history` tracking (deduplicated, play-count aware, latest 200 tracks) with desktop sidebar & mobile library tabs, and integrated recent authors into zero-network local search reranking.
+- **Local Backup & Restore**: Added JSON export/import and clipboard copy/paste backup in Settings so data survives reinstalls and device migrations.
+- **Playback Resume ("断电续听")**: Persisted queue, current track index, playback mode, volume, playback rate, and track position across restarts.
+- **Sleep Timer & Playback Speed**: Added `0.75x–2.0x` playback speed and `15 / 30 / 60 min / after track` sleep timer, neatly consolidated with track trim controls inside the player's top-right More Tools modal.
+- **Playlist Management Upgrades**: Added playlist rename, in-playlist keyword filtering, and zero-extra-request one-click import of an entire Bilibili favorite folder into a local playlist (with lazy `cid` resolution on playback).
+- **iOS Unsigned IPA & Linux Desktop CI**: Added automated unsigned `.ipa` sideload builds (with `NSAllowsLocalNetworking`, `UIBackgroundModes: audio`, and `bilibili` URL scheme) and Linux `.deb` / `.rpm` / `.AppImage` builds in Release CI, plus a manual Tencent COS sync workflow (`sync-cos.yml`).
+
+### Fixed
+- **Android Notification Tap Crash / Exit**: Enforced `launchMode="singleTask"` on `MainActivity`, switched notification intents to standard launcher task resume + `MediaSession.setSessionActivity`, avoided repeated `startForeground()` calls on progress updates, and downscaled album cover bitmaps to 320px to prevent Binder `TransactionTooLargeException`.
+- **Android 13+/14+ Swipe-Back Gesture**: Migrated `MainActivity` to `OnBackPressedDispatcher` (`OnBackPressedCallback`) and disabled predictive back override so system edge-swipe cleanly unwinds player/search/views instead of backgrounding the app; added left-edge swipe-back on fullscreen vinyl player and search results.
+- **Mobile External Links & Favorite Feedback**: Wired native Android `Intent.ACTION_VIEW` for opening Bilibili original videos and GitHub links, added filled-heart state + toast feedback when favoriting tracks, and exposed clickable artist / favorite-UP entry points across mobile search, favorites, history, and vinyl player.
+
 ## [0.1.7] - 2026-12-21
 
 ### Added
