@@ -25,6 +25,9 @@ pub enum BiliError {
 
     #[error("Parse error: {0}")]
     Parse(String),
+
+    #[error("{0}")]
+    Sync(String),
 }
 
 pub type Result<T> = std::result::Result<T, BiliError>;

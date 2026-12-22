@@ -1,14 +1,18 @@
 import { invoke } from '@tauri-apps/api/core';
+import { isMobileDevice, openMobileExternalUrl } from './nativeMedia';
 import type {
   AppVersionInfo,
   Artist,
   AudioStreamInfo,
+  BackupImportSummary,
   CacheStats,
   DanmakuItem,
   DiagnosticEntry,
   FavFolder,
   FavMediaItem,
+  LanSyncSessionInfo,
   LyricsResponse,
+  PlayHistoryItem,
   Playlist,
   SearchResultItem,
   SkipSegment,
@@ -97,20 +101,39 @@ export const biliApi = {
   addSearchHistory: (keyword: string) => invoke<void>('add_search_history', { keyword }),
   removeSearchHistory: (keyword: string) => invoke<void>('remove_search_history', { keyword }),
   clearSearchHistory: () => invoke<void>('clear_search_history'),
+  recordPlayHistory: (track: Track) => invoke<void>('record_play_history', { track }),
+  listPlayHistory: (limit = 100) => invoke<PlayHistoryItem[]>('list_play_history', { limit }),
+  removePlayHistory: (trackId: string) => invoke<void>('remove_play_history', { trackId }),
+  clearPlayHistory: () => invoke<void>('clear_play_history'),
+  exportLocalBackup: () => invoke<string>('export_local_backup'),
+  importLocalBackup: (json: string) =>
+    invoke<BackupImportSummary>('import_local_backup', { json }),
+  startLanSync: () => invoke<LanSyncSessionInfo>('start_lan_sync'),
+  stopLanSync: () => invoke<void>('stop_lan_sync'),
+  pullLanSync: (input: string, code?: string) =>
+    invoke<BackupImportSummary>('pull_lan_sync', { input, code: code || null }),
   openBiliVideo: async (bvid: string, page?: number) => {
     const query = page && page > 1 ? `?p=${page}` : '';
     const url = `https://www.bilibili.com/video/${bvid}${query}`;
+    if (isMobileDevice()) {
+      openMobileExternalUrl(url);
+      return;
+    }
     try {
       await invoke<void>('open_external_url', { url });
     } catch {
-      window.open(url, '_blank', 'noopener,noreferrer');
+      openMobileExternalUrl(url);
     }
   },
   openExternalUrl: async (url: string) => {
+    if (isMobileDevice()) {
+      openMobileExternalUrl(url);
+      return;
+    }
     try {
       await invoke<void>('open_external_url', { url });
     } catch {
-      window.open(url, '_blank', 'noopener,noreferrer');
+      openMobileExternalUrl(url);
     }
   },
   getAppVersionInfo: () => invoke<AppVersionInfo>('get_app_version_info'),

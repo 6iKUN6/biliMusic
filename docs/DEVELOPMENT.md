@@ -91,6 +91,7 @@ pnpm --filter @bili-music/app build
    - **macOS**：`aarch64.dmg` + `x64.dmg`
    - **Windows**：`x64-setup.exe` + `x64_en-US.msi`
    - **Android**：已 `zipalign` + `apksigner` 签名的 `android-arm64.apk`
+   - **iOS**：未签名的 `ios-arm64-unsigned.ipa`（供 TrollStore / SideStore / AltStore 侧载，独立容错不阻塞主发布）
    - **热更新包**：`web-bundle.tar.gz` + `update.json`
 4. 当上述全部平台构建成功后，`finalize-release` 任务会自动正式发布该 Release，并自动计算双架构 `.dmg` 的 SHA256 同步更新 [6iKUN6/homebrew-tap](https://github.com/6iKUN6/homebrew-tap) 的 `Casks/bilimusic.rb`，全程无需手动操作。
 

@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import {
   videoInfoToTracks,
   type Artist,
+  type PlayHistoryItem,
   type Playlist,
   type PlayMode,
   type SkipSegment,
@@ -44,9 +45,10 @@ interface PlayerStore {
   autoSkipIntroOutro: boolean;
   localAudioCache: boolean;
 
-  // Local SQLite Playlists & Favorite Artists
+  // Local SQLite Playlists, Favorite Artists & Play History
   playlists: Playlist[];
   favoriteArtists: Artist[];
+  playHistory: PlayHistoryItem[];
 
   // Actions
   bootstrap: () => Promise<void>;
@@ -72,6 +74,11 @@ interface PlayerStore {
   // Favorite Artist actions
   toggleFavoriteArtist: (artist: Artist) => Promise<void>;
   syncFavoriteArtistProfile: (artist: Artist) => Promise<void>;
+
+  // Play History actions
+  loadPlayHistory: () => Promise<void>;
+  removePlayHistoryItem: (trackId: string) => Promise<void>;
+  clearPlayHistory: () => Promise<void>;
 
   // Queue & play actions
   addTracks: (
@@ -123,6 +130,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
 
   playlists: [],
   favoriteArtists: [],
+  playHistory: [],
 
   bootstrap: async () => {
     try {
@@ -130,6 +138,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         user,
         playlists,
         favoriteArtists,
+        playHistory,
         syncSetting,
         autoContinueSetting,
         autoSkipSetting,
@@ -138,6 +147,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         biliApi.getAuthUser().catch(() => null),
         biliApi.listPlaylists().catch(() => []),
         biliApi.listFavoriteArtists().catch(() => []),
+        biliApi.listPlayHistory(100).catch(() => []),
         biliApi.getSetting('sync_bili_history').catch(() => null),
         biliApi.getSetting('auto_continue_bili').catch(() => null),
         biliApi.getSetting('auto_skip_intro_outro').catch(() => null),
@@ -147,6 +157,7 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         user,
         playlists,
         favoriteArtists,
+        playHistory,
         syncBiliHistory: syncSetting === 'true',
         autoContinueBili: autoContinueSetting !== 'false',
         autoSkipIntroOutro: autoSkipSetting !== 'false',
@@ -333,6 +344,35 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
     }
   },
 
+  loadPlayHistory: async () => {
+    try {
+      const playHistory = await biliApi.listPlayHistory(100);
+      set({ playHistory });
+    } catch {
+      // Ignore history load errors
+    }
+  },
+
+  removePlayHistoryItem: async (trackId) => {
+    set((s) => ({
+      playHistory: s.playHistory.filter((item) => item.id !== trackId),
+    }));
+    try {
+      await biliApi.removePlayHistory(trackId);
+    } catch {
+      // Best-effort delete
+    }
+  },
+
+  clearPlayHistory: async () => {
+    set({ playHistory: [] });
+    try {
+      await biliApi.clearPlayHistory();
+    } catch {
+      // Best-effort clear
+    }
+  },
+
   addTracks: async (tracks, playFirst = false, options) => {
     if (tracks.length === 0) return;
     const { queue } = get();
@@ -423,12 +463,27 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
         return;
       }
       const separator = meta.streamUrl.includes('?') ? '&' : '?';
-      set({
-        streamUrl: `${meta.streamUrl}${separator}_t=${Date.now()}`,
-        qualityLabel: meta.qualityLabel,
-        isLoadingStream: false,
-        isPlaying: true,
+      set((state) => {
+        const existing = state.playHistory.find((item) => item.id === track.id);
+        const updatedItem: PlayHistoryItem = {
+          ...track,
+          playedAt: Date.now(),
+          playCount: (existing?.playCount ?? 0) + 1,
+        };
+        const nextHistory = [
+          updatedItem,
+          ...state.playHistory.filter((item) => item.id !== track.id),
+        ].slice(0, 100);
+        return {
+          streamUrl: `${meta.streamUrl}${separator}_t=${Date.now()}`,
+          qualityLabel: meta.qualityLabel,
+          isLoadingStream: false,
+          isPlaying: true,
+          playHistory: nextHistory,
+        };
       });
+
+      void biliApi.recordPlayHistory(track).catch(() => {});
 
       if (user && syncBiliHistory && track.aid) {
         void biliApi.reportPlayHistory(track.aid, track.cid, 0).catch(() => {});

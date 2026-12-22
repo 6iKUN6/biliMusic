@@ -49,6 +49,7 @@ class BiliMusicMediaService : Service() {
     private var isPlaying: Boolean = false
     private var positionMs: Long = 0L
     private var durationMs: Long = 0L
+    private var isForegroundStarted: Boolean = false
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val imageExecutor = Executors.newSingleThreadExecutor()
@@ -81,6 +82,7 @@ class BiliMusicMediaService : Service() {
             }
         })
         session.isActive = true
+        session.setSessionActivity(buildOpenAppPendingIntent())
         mediaSession = session
     }
 
@@ -134,8 +136,12 @@ class BiliMusicMediaService : Service() {
                 }
                 conn.connect()
                 if (conn.responseCode in 200..299) {
-                    val bmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
-                    if (bmp != null) {
+                    val rawBmp = conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                    if (rawBmp != null) {
+                        val bmp = downscaleCoverBitmap(rawBmp, 320)
+                        if (bmp !== rawBmp) {
+                            rawBmp.recycle()
+                        }
                         mainHandler.post {
                             if (currentCoverUrl == urlStr) {
                                 cachedCoverUrl = urlStr
@@ -185,27 +191,61 @@ class BiliMusicMediaService : Service() {
         session.setMetadata(metaBuilder.build())
 
         val notification = buildNotification(session)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(
-                NOTIF_ID,
-                notification,
-                ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
-            )
-        } else {
-            startForeground(NOTIF_ID, notification)
+        try {
+            if (!isForegroundStarted) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(
+                        NOTIF_ID,
+                        notification,
+                        ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK
+                    )
+                } else {
+                    startForeground(NOTIF_ID, notification)
+                }
+                isForegroundStarted = true
+            } else {
+                val nm = getSystemService(NotificationManager::class.java)
+                nm?.notify(NOTIF_ID, notification)
+            }
+        } catch (_: Throwable) {
+            // Avoid crashing process on Android 12+ background FGS restrictions
+            try {
+                val nm = getSystemService(NotificationManager::class.java)
+                nm?.notify(NOTIF_ID, notification)
+            } catch (_: Throwable) {
+                // ignore
+            }
         }
     }
 
-    private fun buildNotification(session: MediaSession): Notification {
+    private fun downscaleCoverBitmap(src: Bitmap, maxDim: Int): Bitmap {
+        val w = src.width
+        val h = src.height
+        if (w <= maxDim && h <= maxDim) return src
+        val ratio = maxDim.toFloat() / maxOf(w, h).toFloat()
+        val targetW = (w * ratio).toInt().coerceAtLeast(1)
+        val targetH = (h * ratio).toInt().coerceAtLeast(1)
+        return Bitmap.createScaledBitmap(src, targetW, targetH, true)
+    }
+
+    private fun buildOpenAppPendingIntent(): PendingIntent {
         val openIntent = Intent(this, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED or
+                Intent.FLAG_ACTIVITY_SINGLE_TOP
         }
-        val contentPending = PendingIntent.getActivity(
+        return PendingIntent.getActivity(
             this,
             0,
             openIntent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+    }
+
+    private fun buildNotification(session: MediaSession): Notification {
+        val contentPending = buildOpenAppPendingIntent()
 
         val prevPending = serviceActionPendingIntent(ACTION_PREV, 1)
         val togglePending = serviceActionPendingIntent(ACTION_TOGGLE, 2)
@@ -291,6 +331,7 @@ class BiliMusicMediaService : Service() {
     }
 
     private fun stopForegroundCompat() {
+        isForegroundStarted = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {

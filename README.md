@@ -38,7 +38,18 @@ brew install --cask --no-quarantine 6iKUN6/tap/bilimusic
 | **macOS** (Apple Silicon / Intel) | Homebrew（推荐）或 [Releases 下载 `.dmg`](https://github.com/6iKUN6/biliMusic/releases) | M 系列芯片选 `aarch64.dmg`，Intel 选 `x64.dmg`；手动下载首次打开见下方说明 |
 | **Windows** (x64) | [前往 Releases 下载 `.exe` / `.msi`](https://github.com/6iKUN6/biliMusic/releases) | 无边框自绘窗口控制按钮；首次运行若弹出 SmartScreen 提示，点「更多信息 → 仍要运行」 |
 | **Android** (ARM64) | [前往 Releases 下载 `.apk`](https://github.com/6iKUN6/biliMusic/releases) | 下载后直接安装（需允许安装未知来源应用） |
-| **iOS** (iPhone / iPad) | 源码编译 / 侧载自签 | 受苹果签名限制暂不提供免签包，可用 Mac + Xcode 执行 `pnpm mobile:setup && pnpm tauri:ios:open` 自签安装 |
+| **iOS** (iPhone / iPad) | [前往 Releases 下载未签名 `.ipa`](https://github.com/6iKUN6/biliMusic/releases) | 需使用 TrollStore / SideStore / AltStore / Sideloadly 侧载安装，详见下方说明 |
+
+<details>
+<summary>iOS 未签名 `.ipa` 侧载安装说明（TrollStore / SideStore / AltStore / Sideloadly）</summary>
+
+由于个人开源项目暂未购买 $99/年 Apple 开发者账号与 TestFlight，Releases 提供的是**未签名的 `BiliMusic-vX.Y.Z-ios-arm64-unsigned.ipa`**，不能直接在 Safari 中点击安装，请选择以下任一常见侧载方式：
+
+- **TrollStore（巨魔商店，推荐）**：如果设备系统支持 TrollStore，下载 `.ipa` 后直接通过 TrollStore 永久安装，无 7 天续签限制。
+- **SideStore / AltStore / Sideloadly / 爱思助手**：使用个人免费 Apple ID 自动重签安装（免费 Apple ID 受苹果限制：最多同时安装 3 个自签 App，每 7 天需续签一次；使用 SideStore 可在手机端自动续签）。
+- **源码编译自签**：拥有 Mac 与 Xcode 的开发者也可直接拉取源码执行 `pnpm mobile:setup && pnpm tauri:ios:open` 在 Xcode 中使用个人账号真机运行。
+
+</details>
 
 <details>
 <summary>手动下载 macOS `.dmg` 首次打开提示「已损坏」或「无法验证开发者」解决方法</summary>

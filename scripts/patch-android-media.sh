@@ -61,6 +61,13 @@ for p in perms:
 if perm_lines:
     xml = xml.replace("<application", "\n".join(perm_lines) + "\n    <application", 1)
 
+# Ensure MainActivity uses singleTask so tapping the media notification resumes
+# the existing TauriActivity instead of recreating a second WebView/Rust instance
+if 'android:launchMode=' in xml:
+    xml = re.sub(r'android:launchMode="[^"]*"', 'android:launchMode="singleTask"', xml, count=1)
+else:
+    xml = xml.replace('<activity', '<activity android:launchMode="singleTask"', 1)
+
 # Register BiliMusicMediaService inside <application>
 service_decl = (
     '        <service\n'

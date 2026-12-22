@@ -11,6 +11,7 @@ interface AndroidMediaBridge {
   ) => void;
   stop: () => void;
   openBiliLogin?: (loginUrl: string) => boolean;
+  openExternalUrl?: (url: string) => boolean;
 }
 
 declare global {
@@ -43,6 +44,36 @@ export function openBiliAppLogin(loginUrl: string): boolean {
   if (typeof window !== 'undefined') {
     const deepLink = `bilibili://browser/?url=${encodeURIComponent(loginUrl)}`;
     window.location.href = deepLink;
+    return true;
+  }
+  return false;
+}
+
+/**
+ * Open an external URL (e.g. Bilibili video page or GitHub) on Android/iOS.
+ * Uses native Android Intent.ACTION_VIEW when available, falling back to browser navigation.
+ */
+export function openMobileExternalUrl(url: string): boolean {
+  const bridge = typeof window !== 'undefined' ? window.BiliMusicAndroidMedia : undefined;
+  if (bridge?.openExternalUrl) {
+    try {
+      if (bridge.openExternalUrl(url)) {
+        return true;
+      }
+    } catch {
+      // fall through
+    }
+  }
+  if (typeof window !== 'undefined') {
+    const opened = window.open(url, '_blank', 'noopener,noreferrer');
+    if (opened) return true;
+    const link = document.createElement('a');
+    link.href = url;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
     return true;
   }
   return false;

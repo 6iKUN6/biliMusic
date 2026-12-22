@@ -1,8 +1,12 @@
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import {
   Bug,
+  Check,
   ChevronRight,
   Code2,
+  Copy,
+  DatabaseBackup,
+  Download,
   DownloadCloud,
   ExternalLink,
   HardDrive,
@@ -16,6 +20,8 @@ import {
   Scissors,
   Sparkles,
   Star,
+  Upload,
+  Wifi,
   Zap,
 } from 'lucide-react';
 import {
@@ -24,7 +30,8 @@ import {
   type CacheStats,
   type UpdateCheckResult,
 } from '@bili-music/shared';
-import { Avatar, Switch } from '@bili-music/ui';
+import { Avatar, Button, Modal, Switch } from '@bili-music/ui';
+import { copyToClipboard } from '../lib/clipboard';
 import { biliApi } from '../lib/tauri';
 import {
   applyThemeMode,
@@ -36,6 +43,7 @@ import {
 import { usePlayerStore } from '../store/playerStore';
 import { BrandLogo, type BrandLogoVariant } from './BrandLogo';
 import { DiagnosticsModal } from './DiagnosticsModal';
+import { LanSyncModal } from './LanSyncModal';
 
 const GITHUB_REPO_URL = 'https://github.com/6iKUN6/biliMusic';
 
@@ -64,6 +72,7 @@ export function SettingsView({
     autoContinueBili,
     autoSkipIntroOutro,
     localAudioCache,
+    bootstrap,
     setSyncBiliHistory,
     setAutoContinueBili,
     setAutoSkipIntroOutro,
@@ -81,6 +90,16 @@ export function SettingsView({
   const [diagModalOpen, setDiagModalOpen] = useState(false);
   const [diagCount, setDiagCount] = useState<number | null>(null);
   const [localVersionInfo, setLocalVersionInfo] = useState<AppVersionInfo | null>(versionInfo);
+  const [backupModalOpen, setBackupModalOpen] = useState(false);
+  const [lanSyncModalOpen, setLanSyncModalOpen] = useState(false);
+  const [backupText, setBackupText] = useState('');
+  const [backupBusy, setBackupBusy] = useState(false);
+  const [backupCopied, setBackupCopied] = useState(false);
+  const [backupStatus, setBackupStatus] = useState<{
+    type: 'success' | 'error';
+    message: string;
+  } | null>(null);
+  const backupFileInputRef = useRef<HTMLInputElement>(null);
 
   const effectiveVersionInfo = versionInfo ?? localVersionInfo;
   const displayVersion = effectiveVersionInfo?.webVersion ?? __APP_VERSION__;
@@ -303,6 +322,24 @@ export function SettingsView({
           }
         />
         <SettingsItem
+          icon={<Wifi className="h-4 w-4" strokeWidth={2} />}
+          title="局域网多端同步"
+          subtitle="同 Wi-Fi 下扫码或输入 4 位同步码，一键同步歌单、收藏 UP 主与播放历史"
+          onClick={() => setLanSyncModalOpen(true)}
+          right={<ChevronRight className="h-4 w-4 text-[var(--bm-text-muted)]" />}
+        />
+        <SettingsItem
+          icon={<DatabaseBackup className="h-4 w-4" strokeWidth={2} />}
+          title="数据备份与恢复"
+          subtitle="导出 / 导入本地歌单、收藏的 UP 主、播放历史与裁剪设置，防止重装或换设备丢失"
+          onClick={() => {
+            setBackupStatus(null);
+            setBackupCopied(false);
+            setBackupModalOpen(true);
+          }}
+          right={<ChevronRight className="h-4 w-4 text-[var(--bm-text-muted)]" />}
+        />
+        <SettingsItem
           icon={<Palette className="h-4 w-4" strokeWidth={2} />}
           title="品牌 Logo 配色"
           subtitle={logoVariant === 'pink-white' ? '当前：粉底白线' : '当前：白底粉线'}
@@ -441,6 +478,200 @@ export function SettingsView({
         versionInfo={effectiveVersionInfo}
         onLogsChanged={(count) => setDiagCount(count)}
       />
+
+      <Modal
+        open={backupModalOpen}
+        onClose={() => setBackupModalOpen(false)}
+        title="本地数据备份与恢复"
+      >
+        <div className="space-y-4">
+          <p className="text-xs leading-relaxed text-[var(--bm-text-muted)]">
+            包含本地歌单、收藏 UP 主、最近播放、单曲裁剪与设置（不含 B站登录 Cookie，安全可存备忘录或跨设备迁移）。
+          </p>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button
+              size="sm"
+              disabled={backupBusy}
+              icon={<Download className="h-3.5 w-3.5" />}
+              onClick={async () => {
+                setBackupBusy(true);
+                setBackupStatus(null);
+                try {
+                  const json = await biliApi.exportLocalBackup();
+                  setBackupText(json);
+                  const blob = new Blob([json], { type: 'application/json;charset=utf-8' });
+                  const url = URL.createObjectURL(blob);
+                  const a = document.createElement('a');
+                  const dateStr = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+                  a.href = url;
+                  a.download = `bilimusic-backup-${dateStr}.json`;
+                  document.body.appendChild(a);
+                  a.click();
+                  document.body.removeChild(a);
+                  URL.revokeObjectURL(url);
+                  setBackupStatus({
+                    type: 'success',
+                    message: '已生成备份文件（移动端若未自动保存，可直接点右侧「复制备份内容」存到备忘录）',
+                  });
+                } catch (err) {
+                  setBackupStatus({
+                    type: 'error',
+                    message: err instanceof Error ? err.message : String(err),
+                  });
+                } finally {
+                  setBackupBusy(false);
+                }
+              }}
+            >
+              导出 .json 文件
+            </Button>
+            <Button
+              size="sm"
+              variant="soft"
+              disabled={backupBusy}
+              icon={
+                backupCopied ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Copy className="h-3.5 w-3.5" />
+                )
+              }
+              onClick={async () => {
+                setBackupBusy(true);
+                setBackupStatus(null);
+                try {
+                  const json = await biliApi.exportLocalBackup();
+                  setBackupText(json);
+                  const ok = await copyToClipboard(json);
+                  if (ok) {
+                    setBackupCopied(true);
+                    window.setTimeout(() => setBackupCopied(false), 2000);
+                    setBackupStatus({
+                      type: 'success',
+                      message: '已复制备份 JSON 到剪贴板，可粘贴保存至备忘录或发送到新设备。',
+                    });
+                  } else {
+                    setBackupStatus({
+                      type: 'error',
+                      message: '自动复制失败，请手动全选下方文本框中的内容复制。',
+                    });
+                  }
+                } catch (err) {
+                  setBackupStatus({
+                    type: 'error',
+                    message: err instanceof Error ? err.message : String(err),
+                  });
+                } finally {
+                  setBackupBusy(false);
+                }
+              }}
+            >
+              {backupCopied ? '已复制备份' : '复制备份内容'}
+            </Button>
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={backupBusy}
+              icon={<Upload className="h-3.5 w-3.5" />}
+              onClick={() => backupFileInputRef.current?.click()}
+            >
+              从文件导入
+            </Button>
+            <input
+              ref={backupFileInputRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = async () => {
+                  const content = typeof reader.result === 'string' ? reader.result : '';
+                  setBackupText(content);
+                  setBackupBusy(true);
+                  setBackupStatus(null);
+                  try {
+                    const summary = await biliApi.importLocalBackup(content);
+                    await bootstrap();
+                    setBackupStatus({
+                      type: 'success',
+                      message: `恢复成功：${summary.playlistsImported} 个歌单（${summary.tracksImported} 首）、${summary.artistsImported} 位 UP 主、${summary.historyImported} 条最近播放。`,
+                    });
+                  } catch (err) {
+                    setBackupStatus({
+                      type: 'error',
+                      message: err instanceof Error ? err.message : String(err),
+                    });
+                  } finally {
+                    setBackupBusy(false);
+                  }
+                };
+                reader.readAsText(file);
+              }}
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="text-xs font-medium text-[var(--bm-text-secondary)]">
+              备份 JSON 内容（可在此粘贴文本后点击「从文本恢复」）
+            </label>
+            <textarea
+              value={backupText}
+              onChange={(e) => setBackupText(e.target.value)}
+              rows={6}
+              placeholder='粘贴之前导出的 BiliMusic 备份 JSON，例如 {"version": 1, ...}'
+              className="w-full rounded-xl border border-[var(--bm-border)] bg-[var(--bm-bg-subtle)] p-3 font-mono text-[11px] leading-relaxed text-[var(--bm-text-primary)] placeholder:text-[var(--bm-text-muted)] focus:border-[var(--bm-brand)] focus:outline-none"
+            />
+          </div>
+
+          {backupStatus && (
+            <div
+              className={`rounded-xl px-3 py-2 text-xs ${
+                backupStatus.type === 'success'
+                  ? 'border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400'
+                  : 'border border-[var(--bm-danger-border)] bg-[var(--bm-danger-soft)] text-[var(--bm-danger)]'
+              }`}
+            >
+              {backupStatus.message}
+            </div>
+          )}
+
+          <div className="flex justify-end gap-2">
+            <Button variant="ghost" size="sm" onClick={() => setBackupModalOpen(false)}>
+              关闭
+            </Button>
+            <Button
+              size="sm"
+              disabled={backupBusy || !backupText.trim()}
+              onClick={async () => {
+                setBackupBusy(true);
+                setBackupStatus(null);
+                try {
+                  const summary = await biliApi.importLocalBackup(backupText);
+                  await bootstrap();
+                  setBackupStatus({
+                    type: 'success',
+                    message: `恢复成功：${summary.playlistsImported} 个歌单（${summary.tracksImported} 首）、${summary.artistsImported} 位 UP 主、${summary.historyImported} 条最近播放。`,
+                  });
+                } catch (err) {
+                  setBackupStatus({
+                    type: 'error',
+                    message: err instanceof Error ? err.message : String(err),
+                  });
+                } finally {
+                  setBackupBusy(false);
+                }
+              }}
+            >
+              {backupBusy ? '处理中...' : '从文本恢复'}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <LanSyncModal open={lanSyncModalOpen} onClose={() => setLanSyncModalOpen(false)} />
     </div>
   );
 }

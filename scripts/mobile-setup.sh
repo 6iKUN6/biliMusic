@@ -49,22 +49,12 @@ if [ -n "${NDK_HOME:-}" ]; then
 fi
 
 echo "==> [4/4] Patching mobile permissions (local audio proxy & iOS background audio)..."
-IOS_PLIST="$TAURI_DIR/gen/apple/bili-music-desktop_iOS/Info.plist"
-if [ -f "$IOS_PLIST" ]; then
-  /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity dict" "$IOS_PLIST" 2>/dev/null || true
-  /usr/libexec/PlistBuddy -c "Set :NSAppTransportSecurity:NSAllowsLocalNetworking true" "$IOS_PLIST" 2>/dev/null \
-    || /usr/libexec/PlistBuddy -c "Add :NSAppTransportSecurity:NSAllowsLocalNetworking bool true" "$IOS_PLIST"
-  /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes array" "$IOS_PLIST" 2>/dev/null || true
-  /usr/libexec/PlistBuddy -c "Add :UIBackgroundModes:0 string audio" "$IOS_PLIST" 2>/dev/null || true
-  echo "Patched iOS Info.plist (NSAllowsLocalNetworking + background audio)"
+if [ -f "$TAURI_DIR/gen/apple/bili-music-desktop_iOS/Info.plist" ]; then
+  bash "$ROOT_DIR/scripts/patch-ios-config.sh"
 fi
 
-ANDROID_MANIFEST="$TAURI_DIR/gen/android/app/src/main/AndroidManifest.xml"
-if [ -f "$ANDROID_MANIFEST" ]; then
-  if ! grep -q 'usesCleartextTraffic' "$ANDROID_MANIFEST"; then
-    sed -i '' 's/<application/<application android:usesCleartextTraffic="true"/' "$ANDROID_MANIFEST"
-    echo "Patched AndroidManifest.xml (usesCleartextTraffic=true for 127.0.0.1 audio proxy)"
-  fi
+if [ -f "$TAURI_DIR/gen/android/app/src/main/AndroidManifest.xml" ]; then
+  bash "$ROOT_DIR/scripts/patch-android-media.sh"
 fi
 
 echo ""

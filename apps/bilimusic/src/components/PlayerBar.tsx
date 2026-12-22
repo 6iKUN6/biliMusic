@@ -20,6 +20,7 @@ import {
   SkipBack,
   SkipForward,
   Sparkles,
+  Star,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -62,9 +63,14 @@ function categoryLabel(category: string): string {
 interface PlayerBarProps {
   miniMode?: boolean;
   onToggleMiniMode?: () => void;
+  onOpenArtist?: (mid: number, name: string) => void;
 }
 
-export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps) {
+export function PlayerBar({
+  miniMode = false,
+  onToggleMiniMode,
+  onOpenArtist,
+}: PlayerBarProps) {
   const audioRef = useRef<HTMLAudioElement>(null);
   const skippedRef = useRef<Set<string>>(new Set());
   const autoRetriedTrackRef = useRef<string | null>(null);
@@ -87,11 +93,13 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
     currentTrim,
     relatedTracks,
     loadingRelated,
+    favoriteArtists,
     error,
     setQueueSheetOpen,
     setPlayerExpanded: setExpanded,
     setIsPlaying,
     togglePlayMode,
+    toggleFavoriteArtist,
     setVolume,
     setCurrentTrackTrim,
     clearCurrentTrackTrim,
@@ -849,9 +857,55 @@ export function PlayerBar({ miniMode = false, onToggleMiniMode }: PlayerBarProps
                 <h2 className="line-clamp-2 text-lg font-bold text-[var(--bm-text-primary)]">
                   {currentTrack.title}
                 </h2>
-                <p className="mt-1 text-xs text-[var(--bm-text-secondary)]">
-                  {currentTrack.author} · {currentTrack.bvid}
-                </p>
+                <div className="mt-1.5 flex flex-wrap items-center justify-center gap-2 text-xs text-[var(--bm-text-secondary)]">
+                  {currentTrack.authorMid ? (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (currentTrack.authorMid && onOpenArtist) {
+                            setExpanded(false);
+                            onOpenArtist(currentTrack.authorMid, currentTrack.author);
+                          }
+                        }}
+                        className="font-medium text-[var(--bm-text-secondary)] hover:text-[var(--bm-brand)] hover:underline cursor-pointer"
+                      >
+                        {currentTrack.author}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (!currentTrack.authorMid) return;
+                          void toggleFavoriteArtist({
+                            mid: currentTrack.authorMid,
+                            name: currentTrack.author,
+                            face: '',
+                            sign: null,
+                          });
+                        }}
+                        className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium transition-colors cursor-pointer ${
+                          favoriteArtists.some((a) => a.mid === currentTrack.authorMid)
+                            ? 'border-[var(--bm-brand)]/40 bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]'
+                            : 'border-[var(--bm-border)] bg-[var(--bm-bg-subtle)] text-[var(--bm-text-secondary)] hover:border-[var(--bm-brand)]/40 hover:text-[var(--bm-brand)]'
+                        }`}
+                      >
+                        <Star
+                          className={`h-3 w-3 ${
+                            favoriteArtists.some((a) => a.mid === currentTrack.authorMid)
+                              ? 'fill-current'
+                              : ''
+                          }`}
+                        />
+                        {favoriteArtists.some((a) => a.mid === currentTrack.authorMid)
+                          ? '已收藏 UP'
+                          : '收藏 UP'}
+                      </button>
+                    </>
+                  ) : (
+                    <span>{currentTrack.author}</span>
+                  )}
+                  <span className="text-[var(--bm-text-muted)]">· {currentTrack.bvid}</span>
+                </div>
               </div>
 
               {/* Large Progress Bar */}

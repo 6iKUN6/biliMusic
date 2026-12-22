@@ -170,6 +170,29 @@ export interface LyricsResponse {
   requiresLogin: boolean;
 }
 
+export interface PlayHistoryItem extends Track {
+  playedAt: number;
+  playCount: number;
+}
+
+export interface BackupImportSummary {
+  playlistsImported: number;
+  tracksImported: number;
+  artistsImported: number;
+  historyImported: number;
+  trimsImported: number;
+  settingsImported: number;
+}
+
+export interface LanSyncSessionInfo {
+  code: string;
+  ip: string;
+  port: number;
+  url: string;
+  syncUrl: string;
+  expiresAt: number;
+}
+
 /**
  * Format Bilibili subtitle lines into standard `[mm:ss.xx]` LRC lyrics text.
  */

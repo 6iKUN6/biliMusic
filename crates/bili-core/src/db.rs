@@ -1,6 +1,10 @@
 use crate::error::Result;
-use crate::models::{ArtistRecord, PlaylistRecord, TrackRecord, TrackTrim};
+use crate::models::{
+    ArtistRecord, BackupImportSummary, LocalBackupData, PlayHistoryItem, PlaylistRecord,
+    TrackRecord, TrackTrim,
+};
 use rusqlite::{params, Connection};
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -94,6 +98,22 @@ impl LocalDb {
             CREATE TABLE IF NOT EXISTS search_history (
                 keyword TEXT PRIMARY KEY,
                 searched_at INTEGER NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS play_history (
+                track_id TEXT PRIMARY KEY,
+                bvid TEXT NOT NULL,
+                aid INTEGER,
+                cid INTEGER NOT NULL,
+                title TEXT NOT NULL,
+                subtitle TEXT,
+                author TEXT NOT NULL,
+                author_mid INTEGER,
+                cover TEXT NOT NULL,
+                duration INTEGER NOT NULL,
+                page INTEGER NOT NULL,
+                played_at INTEGER NOT NULL,
+                play_count INTEGER NOT NULL DEFAULT 1
             );
             ",
         )?;
@@ -395,6 +415,294 @@ impl LocalDb {
         conn.execute("DELETE FROM search_history", [])?;
         Ok(())
     }
+
+    pub fn record_play_history(&self, track: &TrackRecord) -> Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let ts = now_millis();
+        conn.execute(
+            "INSERT INTO play_history
+             (track_id, bvid, aid, cid, title, subtitle, author, author_mid, cover, duration, page, played_at, play_count)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, 1)
+             ON CONFLICT(track_id) DO UPDATE SET
+                bvid = excluded.bvid,
+                aid = COALESCE(excluded.aid, play_history.aid),
+                cid = excluded.cid,
+                title = excluded.title,
+                subtitle = excluded.subtitle,
+                author = excluded.author,
+                author_mid = COALESCE(excluded.author_mid, play_history.author_mid),
+                cover = excluded.cover,
+                duration = excluded.duration,
+                page = excluded.page,
+                played_at = excluded.played_at,
+                play_count = play_history.play_count + 1",
+            params![
+                track.id,
+                track.bvid,
+                track.aid.map(|v| v as i64),
+                track.cid as i64,
+                track.title,
+                track.subtitle,
+                track.author,
+                track.author_mid.map(|v| v as i64),
+                track.cover,
+                track.duration as i64,
+                track.page as i64,
+                ts,
+            ],
+        )?;
+        // Keep the latest 200 distinct tracks
+        conn.execute(
+            "DELETE FROM play_history
+             WHERE track_id NOT IN (
+                 SELECT track_id FROM play_history ORDER BY played_at DESC LIMIT 200
+             )",
+            [],
+        )?;
+        Ok(())
+    }
+
+    pub fn list_play_history(&self, limit: usize) -> Result<Vec<PlayHistoryItem>> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        let lim = limit.clamp(1, 200) as i64;
+        let mut stmt = conn.prepare(
+            "SELECT track_id, bvid, aid, cid, title, subtitle, author, author_mid, cover, duration, page, played_at, play_count
+             FROM play_history
+             ORDER BY played_at DESC
+             LIMIT ?1",
+        )?;
+        let rows = stmt
+            .query_map(params![lim], |row| {
+                Ok(PlayHistoryItem {
+                    track: TrackRecord {
+                        id: row.get(0)?,
+                        bvid: row.get(1)?,
+                        aid: row.get::<_, Option<i64>>(2)?.map(|v| v as u64),
+                        cid: row.get::<_, i64>(3)? as u64,
+                        title: row.get(4)?,
+                        subtitle: row.get(5)?,
+                        author: row.get(6)?,
+                        author_mid: row.get::<_, Option<i64>>(7)?.map(|v| v as u64),
+                        cover: row.get(8)?,
+                        duration: row.get::<_, i64>(9)? as u64,
+                        page: row.get::<_, i64>(10)? as u32,
+                    },
+                    played_at: row.get(11)?,
+                    play_count: row.get::<_, i64>(12)?.max(1) as u32,
+                })
+            })?
+            .collect::<std::result::Result<Vec<_>, _>>()?;
+        Ok(rows)
+    }
+
+    pub fn remove_play_history(&self, track_id: &str) -> Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute(
+            "DELETE FROM play_history WHERE track_id = ?1",
+            params![track_id],
+        )?;
+        Ok(())
+    }
+
+    pub fn clear_play_history(&self) -> Result<()> {
+        let conn = self.conn.lock().expect("db mutex poisoned");
+        conn.execute("DELETE FROM play_history", [])?;
+        Ok(())
+    }
+
+    pub fn export_backup(&self) -> Result<LocalBackupData> {
+        let playlists = self.list_playlists()?;
+        let favorite_artists = self.list_favorite_artists()?;
+        let play_history = self.list_play_history(200)?;
+        let search_history = self.list_search_history()?;
+
+        let (track_trims, settings) = {
+            let conn = self.conn.lock().expect("db mutex poisoned");
+            let mut trim_stmt = conn.prepare(
+                "SELECT track_id, start_sec, end_sec FROM track_trims ORDER BY updated_at DESC",
+            )?;
+            let trims = trim_stmt
+                .query_map([], |row| {
+                    Ok(TrackTrim {
+                        track_id: row.get(0)?,
+                        start_sec: row.get(1)?,
+                        end_sec: row.get(2)?,
+                    })
+                })?
+                .collect::<std::result::Result<Vec<_>, _>>()?;
+
+            let mut set_stmt = conn.prepare("SELECT key, value FROM settings")?;
+            let mut map = HashMap::new();
+            for row in set_stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+                let (k, v) = row?;
+                map.insert(k, v);
+            }
+            (trims, map)
+        };
+
+        Ok(LocalBackupData {
+            version: 1,
+            exported_at: now_millis(),
+            playlists,
+            favorite_artists,
+            track_trims,
+            play_history,
+            search_history,
+            settings,
+        })
+    }
+
+    pub fn import_backup(&self, backup: &LocalBackupData) -> Result<BackupImportSummary> {
+        let mut conn = self.conn.lock().expect("db mutex poisoned");
+        let tx = conn.transaction()?;
+        let now = now_millis();
+
+        let mut playlists_imported = 0usize;
+        let mut tracks_imported = 0usize;
+        for pl in &backup.playlists {
+            if pl.id.trim().is_empty() || pl.name.trim().is_empty() {
+                continue;
+            }
+            let created = if pl.created_at > 0 { pl.created_at } else { now };
+            let updated = if pl.updated_at > 0 { pl.updated_at } else { now };
+            tx.execute(
+                "INSERT INTO playlists (id, name, description, cover, created_at, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+                 ON CONFLICT(id) DO UPDATE SET
+                    name = excluded.name,
+                    description = COALESCE(excluded.description, playlists.description),
+                    cover = COALESCE(excluded.cover, playlists.cover),
+                    updated_at = MAX(playlists.updated_at, excluded.updated_at)",
+                params![pl.id, pl.name, pl.description, pl.cover, created, updated],
+            )?;
+            playlists_imported += 1;
+
+            for (idx, t) in pl.tracks.iter().enumerate() {
+                if t.id.trim().is_empty() || t.bvid.trim().is_empty() {
+                    continue;
+                }
+                tx.execute(
+                    "INSERT OR REPLACE INTO playlist_tracks
+                     (playlist_id, track_id, bvid, aid, cid, title, subtitle, author, cover, duration, page, added_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                    params![
+                        pl.id,
+                        t.id,
+                        t.bvid,
+                        t.aid.map(|v| v as i64),
+                        t.cid as i64,
+                        t.title,
+                        t.subtitle,
+                        t.author,
+                        t.cover,
+                        t.duration as i64,
+                        t.page as i64,
+                        created + idx as i64,
+                    ],
+                )?;
+                tracks_imported += 1;
+            }
+        }
+
+        let mut artists_imported = 0usize;
+        for a in &backup.favorite_artists {
+            if a.mid == 0 || a.name.trim().is_empty() {
+                continue;
+            }
+            tx.execute(
+                "INSERT INTO favorite_artists (mid, name, face, sign, added_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)
+                 ON CONFLICT(mid) DO UPDATE SET
+                    name = excluded.name,
+                    face = CASE WHEN excluded.face != '' THEN excluded.face ELSE favorite_artists.face END,
+                    sign = COALESCE(excluded.sign, favorite_artists.sign)",
+                params![a.mid as i64, a.name, a.face, a.sign, now],
+            )?;
+            artists_imported += 1;
+        }
+
+        let mut trims_imported = 0usize;
+        for trim in &backup.track_trims {
+            if trim.track_id.trim().is_empty() {
+                continue;
+            }
+            tx.execute(
+                "INSERT OR REPLACE INTO track_trims (track_id, start_sec, end_sec, updated_at)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![trim.track_id, trim.start_sec, trim.end_sec, now],
+            )?;
+            trims_imported += 1;
+        }
+
+        let mut history_imported = 0usize;
+        for item in &backup.play_history {
+            let t = &item.track;
+            if t.id.trim().is_empty() || t.bvid.trim().is_empty() {
+                continue;
+            }
+            let played_at = if item.played_at > 0 { item.played_at } else { now };
+            let count = item.play_count.max(1) as i64;
+            tx.execute(
+                "INSERT INTO play_history
+                 (track_id, bvid, aid, cid, title, subtitle, author, author_mid, cover, duration, page, played_at, play_count)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+                 ON CONFLICT(track_id) DO UPDATE SET
+                    played_at = MAX(play_history.played_at, excluded.played_at),
+                    play_count = MAX(play_history.play_count, excluded.play_count),
+                    author_mid = COALESCE(excluded.author_mid, play_history.author_mid)",
+                params![
+                    t.id,
+                    t.bvid,
+                    t.aid.map(|v| v as i64),
+                    t.cid as i64,
+                    t.title,
+                    t.subtitle,
+                    t.author,
+                    t.author_mid.map(|v| v as i64),
+                    t.cover,
+                    t.duration as i64,
+                    t.page as i64,
+                    played_at,
+                    count,
+                ],
+            )?;
+            history_imported += 1;
+        }
+
+        for (idx, kw) in backup.search_history.iter().enumerate() {
+            let trimmed = kw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO search_history (keyword, searched_at) VALUES (?1, ?2)",
+                params![trimmed, now - idx as i64],
+            )?;
+        }
+
+        let mut settings_imported = 0usize;
+        for (k, v) in &backup.settings {
+            if k.trim().is_empty() {
+                continue;
+            }
+            tx.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)",
+                params![k, v],
+            )?;
+            settings_imported += 1;
+        }
+
+        tx.commit()?;
+
+        Ok(BackupImportSummary {
+            playlists_imported,
+            tracks_imported,
+            artists_imported,
+            history_imported,
+            trims_imported,
+            settings_imported,
+        })
+    }
 }
 
 #[cfg(test)]
@@ -474,5 +782,31 @@ mod tests {
         assert_eq!(db.list_search_history().unwrap(), vec!["晴天"]);
         db.clear_search_history().unwrap();
         assert!(db.list_search_history().unwrap().is_empty());
+
+        // Play history
+        db.record_play_history(&track).unwrap();
+        db.record_play_history(&track).unwrap();
+        let play_hist = db.list_play_history(50).unwrap();
+        assert_eq!(play_hist.len(), 1);
+        assert_eq!(play_hist[0].play_count, 2);
+        assert_eq!(play_hist[0].track.author_mid, Some(42));
+
+        // Backup export & import into a fresh DB
+        db.save_favorite_artist(&artist).unwrap();
+        db.add_track_to_playlist("favorites", &track).unwrap();
+        let backup = db.export_backup().unwrap();
+        assert_eq!(backup.favorite_artists.len(), 1);
+        assert_eq!(backup.play_history.len(), 1);
+
+        let db2 = LocalDb::open_in_memory().expect("second in-memory db");
+        let summary = db2.import_backup(&backup).unwrap();
+        assert_eq!(summary.artists_imported, 1);
+        assert_eq!(summary.history_imported, 1);
+        assert_eq!(db2.list_favorite_artists().unwrap().len(), 1);
+        assert_eq!(db2.list_play_history(50).unwrap().len(), 1);
+        assert_eq!(db2.list_playlists().unwrap()[0].tracks.len(), 1);
+
+        db2.remove_play_history(&track.id).unwrap();
+        assert!(db2.list_play_history(50).unwrap().is_empty());
     }
 }

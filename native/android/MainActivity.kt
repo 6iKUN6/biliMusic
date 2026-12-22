@@ -89,19 +89,28 @@ class MainActivity : TauriActivity() {
                 putExtra(BiliMusicMediaService.EXTRA_POSITION_MS, positionMs)
                 putExtra(BiliMusicMediaService.EXTRA_DURATION_MS, durationMs)
             }
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                context.startForegroundService(intent)
-            } else {
-                context.startService(intent)
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    context.startForegroundService(intent)
+                } else {
+                    context.startService(intent)
+                }
+            } catch (_: Throwable) {
+                // Guard against Android 12+ ForegroundServiceStartNotAllowedException
+                // when WebView dispatches an update while the app is backgrounded.
             }
         }
 
         @JavascriptInterface
         fun stop() {
-            val intent = Intent(context, BiliMusicMediaService::class.java).apply {
-                action = BiliMusicMediaService.ACTION_STOP
+            try {
+                val intent = Intent(context, BiliMusicMediaService::class.java).apply {
+                    action = BiliMusicMediaService.ACTION_STOP
+                }
+                context.startService(intent)
+            } catch (_: Throwable) {
+                // ignore
             }
-            context.startService(intent)
         }
 
         @JavascriptInterface
@@ -126,6 +135,26 @@ class MainActivity : TauriActivity() {
                 } catch (_: Throwable) {
                     false
                 }
+            }
+        }
+
+        @JavascriptInterface
+        fun openExternalUrl(url: String): Boolean {
+            val allowed = url.startsWith("https://www.bilibili.com/")
+                || url.startsWith("https://passport.bilibili.com/")
+                || url.startsWith("bilibili://")
+                || url.startsWith("https://github.com/")
+            if (!allowed) {
+                return false
+            }
+            return try {
+                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                context.startActivity(intent)
+                true
+            } catch (_: Throwable) {
+                false
             }
         }
     }

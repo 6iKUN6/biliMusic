@@ -1,10 +1,12 @@
 mod diagnostics;
 
 use bili_core::{
-    clear_audio_cache, get_cache_stats, start_audio_proxy, AppVersionInfo, ArtistRecord,
-    AudioProxy, AudioStreamInfo, BiliClient, CacheStats, DanmakuItem, FavFolder, FavMediaItem,
-    LocalDb, LyricsResponse, PlaylistRecord, QrCodeData, QrPollResult, SearchResultItem,
-    SkipSegment, TrackRecord, TrackTrim, UpdateCheckResult, UserProfile, VideoInfo, WebUpdater,
+    clear_audio_cache, get_cache_stats, pull_backup_from_input, start_audio_proxy, AppVersionInfo,
+    ArtistRecord, AudioProxy, AudioStreamInfo, BackupImportSummary, BiliClient, CacheStats,
+    DanmakuItem, FavFolder, FavMediaItem, LanSyncManager, LanSyncSessionInfo, LocalBackupData,
+    LocalDb, LyricsResponse, PlayHistoryItem, PlaylistRecord, QrCodeData, QrPollResult,
+    SearchResultItem, SkipSegment, TrackRecord, TrackTrim, UpdateCheckResult, UserProfile,
+    VideoInfo, WebUpdater,
 };
 use std::path::PathBuf;
 #[cfg(desktop)]
@@ -42,6 +44,7 @@ struct AppState {
     db: LocalDb,
     proxy: AudioProxy,
     updater: WebUpdater,
+    lan_sync: LanSyncManager,
     data_dir: PathBuf,
     cookie_path: PathBuf,
     cache_dir: PathBuf,
@@ -99,6 +102,13 @@ async fn search_videos(
             .into_iter()
             .flat_map(|p| p.tracks.into_iter().map(|t| t.author.to_lowercase()))
             .collect();
+        let history_authors: std::collections::HashSet<String> = state
+            .db
+            .list_play_history(60)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|h| h.track.author.to_lowercase())
+            .collect();
 
         const MUSIC_HINTS: &[&str] = &[
             "mv", "官方", "完整版", "live", "纯音乐", "翻唱", "歌词", "hi-res", "无损", "现场",
@@ -113,8 +123,11 @@ async fn search_videos(
                 if item.author_mid > 0 && fav_mids.contains(&item.author_mid) {
                     score += 50;
                 }
-                if playlist_authors.contains(&item.author.to_lowercase()) {
+                let lower_author = item.author.to_lowercase();
+                if playlist_authors.contains(&lower_author) {
                     score += 24;
+                } else if history_authors.contains(&lower_author) {
+                    score += 18;
                 }
                 let lower_title = item.title.to_lowercase();
                 if MUSIC_HINTS.iter().any(|h| lower_title.contains(h)) {
@@ -469,6 +482,81 @@ fn clear_search_history(state: State<'_, AppState>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn record_play_history(track: TrackRecord, state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .db
+        .record_play_history(&track)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_play_history(
+    limit: Option<usize>,
+    state: State<'_, AppState>,
+) -> Result<Vec<PlayHistoryItem>, String> {
+    state
+        .db
+        .list_play_history(limit.unwrap_or(100))
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn remove_play_history(track_id: String, state: State<'_, AppState>) -> Result<(), String> {
+    state
+        .db
+        .remove_play_history(&track_id)
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn clear_play_history(state: State<'_, AppState>) -> Result<(), String> {
+    state.db.clear_play_history().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn export_local_backup(state: State<'_, AppState>) -> Result<String, String> {
+    let data = state.db.export_backup().map_err(|e| e.to_string())?;
+    serde_json::to_string_pretty(&data).map_err(|e| format!("序列化备份数据失败: {e}"))
+}
+
+#[tauri::command]
+fn import_local_backup(
+    json: String,
+    state: State<'_, AppState>,
+) -> Result<BackupImportSummary, String> {
+    let backup: LocalBackupData =
+        serde_json::from_str(json.trim()).map_err(|e| format!("备份 JSON 格式无效: {e}"))?;
+    state.db.import_backup(&backup).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+async fn start_lan_sync(state: State<'_, AppState>) -> Result<LanSyncSessionInfo, String> {
+    let backup = state.db.export_backup().map_err(|e| e.to_string())?;
+    state
+        .lan_sync
+        .start(&backup)
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn stop_lan_sync(state: State<'_, AppState>) {
+    state.lan_sync.stop();
+}
+
+#[tauri::command]
+async fn pull_lan_sync(
+    input: String,
+    code: Option<String>,
+    state: State<'_, AppState>,
+) -> Result<BackupImportSummary, String> {
+    let backup = pull_backup_from_input(&input, code.as_deref())
+        .await
+        .map_err(|e| e.to_string())?;
+    state.db.import_backup(&backup).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn open_external_url(url: String) -> Result<(), String> {
     let allowed = url.starts_with("https://www.bilibili.com/")
         || url.starts_with("https://passport.bilibili.com/")
@@ -498,6 +586,11 @@ fn open_external_url(url: String) -> Result<(), String> {
             .spawn()
             .map_err(|e| e.to_string())?;
     }
+    #[cfg(any(target_os = "android", target_os = "ios"))]
+    {
+        return Err("use_mobile_bridge".to_string());
+    }
+    #[allow(unreachable_code)]
     Ok(())
 }
 
@@ -984,6 +1077,7 @@ pub fn run() {
                 db,
                 proxy,
                 updater,
+                lan_sync: LanSyncManager::new(),
                 data_dir,
                 cookie_path,
                 cache_dir,
@@ -1051,6 +1145,15 @@ pub fn run() {
             add_search_history,
             remove_search_history,
             clear_search_history,
+            record_play_history,
+            list_play_history,
+            remove_play_history,
+            clear_play_history,
+            export_local_backup,
+            import_local_backup,
+            start_lan_sync,
+            stop_lan_sync,
+            pull_lan_sync,
             open_external_url,
             get_app_version_info,
             check_for_update,

@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import {
+  Clock,
   Disc3,
   FolderHeart,
   Heart,
@@ -16,6 +17,7 @@ import {
   Settings,
   Star,
   Trash2,
+  X,
 } from 'lucide-react';
 import {
   extractBvid,
@@ -62,6 +64,7 @@ type NavView =
   | { type: 'search' }
   | { type: 'import' }
   | { type: 'favorites' }
+  | { type: 'history' }
   | { type: 'artists' }
   | { type: 'artist'; mid: number; name?: string }
   | { type: 'playlist'; playlistId: string }
@@ -76,6 +79,7 @@ export function App() {
     user,
     playlists,
     favoriteArtists,
+    playHistory,
     queueSheetOpen,
     playerExpanded,
     bootstrap,
@@ -83,8 +87,11 @@ export function App() {
     deletePlaylist,
     toggleFavoriteArtist,
     syncFavoriteArtistProfile,
+    removePlayHistoryItem,
+    clearPlayHistory,
     addTracks,
     addTrackToPlaylist,
+    removeTrackFromPlaylist,
     addVideoToPlaylistByBvid,
     playVideoByBvid,
     setQueueSheetOpen,
@@ -425,7 +432,54 @@ export function App() {
       ? playlists.find((p) => p.id === view.playlistId) ?? playlists[0] ?? null
       : null;
 
-  const defaultPlaylistId = playlists[0]?.id ?? 'favorites';
+  const defaultPlaylist = playlists[0];
+  const defaultPlaylistId = defaultPlaylist?.id ?? 'favorites';
+  const defaultPlaylistName = defaultPlaylist?.name ?? '我喜欢的音乐';
+
+  const favoritedTrackIds = useMemo(
+    () => new Set((defaultPlaylist?.tracks ?? []).map((t) => t.id)),
+    [defaultPlaylist],
+  );
+  const favoritedBvids = useMemo(
+    () => new Set((defaultPlaylist?.tracks ?? []).map((t) => t.bvid)),
+    [defaultPlaylist],
+  );
+
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setToastMessage(null);
+      toastTimerRef.current = null;
+    }, 1800);
+  };
+
+  const handleToggleFavoriteTrack = async (track: Track) => {
+    if (favoritedTrackIds.has(track.id)) {
+      await removeTrackFromPlaylist(defaultPlaylistId, track.id);
+      showToast(`已从「${defaultPlaylistName}」移除`);
+    } else {
+      await addTrackToPlaylist(defaultPlaylistId, track);
+      showToast(`已收藏到「${defaultPlaylistName}」`);
+    }
+  };
+
+  const handleToggleFavoriteBvid = async (bvid: string) => {
+    const existing = (defaultPlaylist?.tracks ?? []).filter((t) => t.bvid === bvid);
+    if (existing.length > 0) {
+      for (const t of existing) {
+        await removeTrackFromPlaylist(defaultPlaylistId, t.id);
+      }
+      showToast(`已从「${defaultPlaylistName}」移除`);
+    } else {
+      await addVideoToPlaylistByBvid(defaultPlaylistId, bvid);
+      showToast(`已收藏到「${defaultPlaylistName}」`);
+    }
+  };
 
   return (
     <div className="flex h-screen flex-col overflow-hidden bg-[var(--bm-bg-app)]">
@@ -497,6 +551,19 @@ export function App() {
                   ) : undefined
                 }
                 onClick={() => setView({ type: 'artists' })}
+              />
+              <SidebarNavButton
+                active={view.type === 'history'}
+                icon={<Clock className="h-4 w-4" strokeWidth={1.9} />}
+                label="最近播放"
+                badge={
+                  playHistory.length > 0 ? (
+                    <span className="text-[11px] tabular-nums opacity-65">
+                      {playHistory.length}
+                    </span>
+                  ) : undefined
+                }
+                onClick={() => setView({ type: 'history' })}
               />
             </nav>
 
@@ -621,6 +688,7 @@ export function App() {
                 <span className="text-[17px] font-bold tracking-tight text-[var(--bm-text-primary)]">
                   {view.type === 'favorites' ||
                   view.type === 'playlist' ||
+                  view.type === 'history' ||
                   view.type === 'artists'
                     ? '我的曲库'
                     : view.type === 'artist'
@@ -657,52 +725,72 @@ export function App() {
             </div>
           )}
 
-          {/* Mobile Library Segmented Switcher (Local Playlists | Bilibili Favorites | Artists) */}
-          {(view.type === 'playlist' || view.type === 'favorites' || view.type === 'artists') && (
-            <div className="flex md:hidden px-5 pb-2 pt-1">
-              <div className="relative grid w-full grid-cols-3 rounded-full bg-[var(--bm-bg-subtle)] p-1 border border-[var(--bm-border)]">
+          {/* Mobile Library Segmented Switcher (Local Playlists | Recent | Artists | Bilibili Favorites) */}
+          {(view.type === 'playlist' ||
+            view.type === 'history' ||
+            view.type === 'artists' ||
+            view.type === 'favorites') && (
+            <div className="flex md:hidden px-4 pb-2 pt-1">
+              <div className="relative grid w-full grid-cols-4 rounded-full bg-[var(--bm-bg-subtle)] p-1 border border-[var(--bm-border)]">
                 {/* Sliding active thumb */}
                 <span
                   aria-hidden="true"
-                  className="pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-8px)/3)] rounded-full bg-[var(--bm-bg-elevated)] shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                  className="pointer-events-none absolute inset-y-1 left-1 w-[calc((100%-8px)/4)] rounded-full bg-[var(--bm-bg-elevated)] shadow-sm transition-transform duration-300 ease-[cubic-bezier(0.22,1,0.36,1)]"
                   style={{
                     transform: `translateX(${
-                      view.type === 'artists' ? 200 : view.type === 'favorites' ? 100 : 0
+                      view.type === 'favorites'
+                        ? 300
+                        : view.type === 'artists'
+                          ? 200
+                          : view.type === 'history'
+                            ? 100
+                            : 0
                     }%)`,
                   }}
                 />
                 <button
                   type="button"
                   onClick={() => setView({ type: 'playlist', playlistId: defaultPlaylistId })}
-                  className={`relative z-10 rounded-full py-1.5 text-xs font-semibold transition-colors duration-200 cursor-pointer ${
+                  className={`relative z-10 rounded-full py-1.5 text-[11px] font-semibold transition-colors duration-200 cursor-pointer ${
                     view.type === 'playlist'
                       ? 'text-[var(--bm-brand)]'
                       : 'text-[var(--bm-text-secondary)]'
                   }`}
                 >
-                  本地歌单
+                  歌单
                 </button>
                 <button
                   type="button"
-                  onClick={() => setView({ type: 'favorites' })}
-                  className={`relative z-10 rounded-full py-1.5 text-xs font-semibold transition-colors duration-200 cursor-pointer ${
-                    view.type === 'favorites'
+                  onClick={() => setView({ type: 'history' })}
+                  className={`relative z-10 rounded-full py-1.5 text-[11px] font-semibold transition-colors duration-200 cursor-pointer ${
+                    view.type === 'history'
                       ? 'text-[var(--bm-brand)]'
                       : 'text-[var(--bm-text-secondary)]'
                   }`}
                 >
-                  B站收藏夹
+                  最近播放
                 </button>
                 <button
                   type="button"
                   onClick={() => setView({ type: 'artists' })}
-                  className={`relative z-10 rounded-full py-1.5 text-xs font-semibold transition-colors duration-200 cursor-pointer ${
+                  className={`relative z-10 rounded-full py-1.5 text-[11px] font-semibold transition-colors duration-200 cursor-pointer ${
                     view.type === 'artists'
                       ? 'text-[var(--bm-brand)]'
                       : 'text-[var(--bm-text-secondary)]'
                   }`}
                 >
-                  音乐 UP 主
+                  UP 主
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setView({ type: 'favorites' })}
+                  className={`relative z-10 rounded-full py-1.5 text-[11px] font-semibold transition-colors duration-200 cursor-pointer ${
+                    view.type === 'favorites'
+                      ? 'text-[var(--bm-brand)]'
+                      : 'text-[var(--bm-text-secondary)]'
+                  }`}
+                >
+                  收藏夹
                 </button>
               </div>
             </div>
@@ -844,7 +932,23 @@ export function App() {
                                 {item.title}
                               </p>
                               <p className="mt-0.5 truncate text-[11px] text-[var(--bm-text-muted)]">
-                                <span className="md:hidden">{item.author} · </span>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    if (item.authorMid) {
+                                      e.stopPropagation();
+                                      setView({
+                                        type: 'artist',
+                                        mid: item.authorMid,
+                                        name: item.author,
+                                      });
+                                    }
+                                  }}
+                                  className="md:hidden font-medium text-[var(--bm-text-secondary)] active:text-[var(--bm-brand)] cursor-pointer"
+                                >
+                                  {item.author}
+                                </button>
+                                <span className="md:hidden"> · </span>
                                 {formatPlayCount(item.playCount)} 播放 · {formatDuration(item.duration)}
                               </p>
                             </div>
@@ -866,14 +970,18 @@ export function App() {
                             </span>
                             <IconButton
                               size="sm"
+                              active={favoritedBvids.has(item.bvid)}
                               className="md:hidden"
-                              aria-label="收藏到歌单"
+                              aria-label={favoritedBvids.has(item.bvid) ? '取消收藏' : '收藏到歌单'}
                               onClick={(e) => {
                                 e.stopPropagation();
-                                void addVideoToPlaylistByBvid(defaultPlaylistId, item.bvid);
+                                void handleToggleFavoriteBvid(item.bvid);
                               }}
                             >
-                              <Heart className="h-4 w-4" strokeWidth={1.85} />
+                              <Heart
+                                className={`h-4 w-4 ${favoritedBvids.has(item.bvid) ? 'fill-current' : ''}`}
+                                strokeWidth={1.85}
+                              />
                             </IconButton>
                           </div>
                         </div>
@@ -1045,14 +1153,22 @@ export function App() {
                                 </span>
                                 <IconButton
                                   size="sm"
+                                  active={favoritedTrackIds.has(track.id)}
                                   className="md:hidden"
-                                  aria-label="收藏到歌单"
+                                  aria-label={
+                                    favoritedTrackIds.has(track.id) ? '取消收藏' : '收藏到歌单'
+                                  }
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    void addTrackToPlaylist(defaultPlaylistId, track);
+                                    void handleToggleFavoriteTrack(track);
                                   }}
                                 >
-                                  <Heart className="h-4 w-4" strokeWidth={1.85} />
+                                  <Heart
+                                    className={`h-4 w-4 ${
+                                      favoritedTrackIds.has(track.id) ? 'fill-current' : ''
+                                    }`}
+                                    strokeWidth={1.85}
+                                  />
                                 </IconButton>
                               </div>
                             </div>
@@ -1235,13 +1351,33 @@ export function App() {
                                   {m.title}
                                 </p>
                                 <p className="mt-0.5 truncate text-[11px] text-[var(--bm-text-muted)]">
-                                  <span className="md:hidden">{m.author} · </span>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      if (m.authorMid) {
+                                        e.stopPropagation();
+                                        setView({ type: 'artist', mid: m.authorMid, name: m.author });
+                                      }
+                                    }}
+                                    className="md:hidden font-medium text-[var(--bm-text-secondary)] active:text-[var(--bm-brand)] cursor-pointer"
+                                  >
+                                    {m.author}
+                                  </button>
+                                  <span className="md:hidden"> · </span>
                                   {formatDuration(m.duration)}
                                   {m.pageCount > 1 ? ` · 共 ${m.pageCount} P` : ''}
                                 </p>
                               </div>
                             </div>
-                            <span className="hidden md:block truncate text-xs text-[var(--bm-text-secondary)]">
+                            <span
+                              onClick={(e) => {
+                                if (m.authorMid) {
+                                  e.stopPropagation();
+                                  setView({ type: 'artist', mid: m.authorMid, name: m.author });
+                                }
+                              }}
+                              className="hidden md:block truncate text-xs text-[var(--bm-text-secondary)] hover:text-[var(--bm-brand)] hover:underline"
+                            >
                               {m.author}
                             </span>
                             <div className="flex items-center gap-1 md:justify-end shrink-0">
@@ -1250,14 +1386,22 @@ export function App() {
                               </span>
                               <IconButton
                                 size="sm"
+                                active={favoritedBvids.has(m.bvid)}
                                 className="md:hidden"
-                                aria-label="收藏到本地歌单"
+                                aria-label={
+                                  favoritedBvids.has(m.bvid) ? '取消收藏' : '收藏到本地歌单'
+                                }
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  void addVideoToPlaylistByBvid(defaultPlaylistId, m.bvid);
+                                  void handleToggleFavoriteBvid(m.bvid);
                                 }}
                               >
-                                <Heart className="h-4 w-4" strokeWidth={1.85} />
+                                <Heart
+                                  className={`h-4 w-4 ${
+                                    favoritedBvids.has(m.bvid) ? 'fill-current' : ''
+                                  }`}
+                                  strokeWidth={1.85}
+                                />
                               </IconButton>
                             </div>
                           </div>
@@ -1426,6 +1570,146 @@ export function App() {
               </div>
               ))}
 
+            {/* 4.5 Local Play History View */}
+            {view.type === 'history' && (
+              <div className="space-y-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <h2 className="text-base sm:text-lg font-bold text-[var(--bm-text-primary)]">
+                      最近播放
+                    </h2>
+                    <p className="text-xs text-[var(--bm-text-muted)]">
+                      本地记录最近听过的 {playHistory.length} 首曲目 · 仅存于本机
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <Button
+                      size="sm"
+                      disabled={playHistory.length === 0}
+                      icon={<Play className="h-3.5 w-3.5 fill-current translate-x-[1px]" />}
+                      onClick={() => void addTracks(playHistory, true)}
+                    >
+                      播放全部
+                    </Button>
+                    {playHistory.length > 0 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon={<Trash2 className="h-3.5 w-3.5" />}
+                        onClick={() => void clearPlayHistory()}
+                      >
+                        清空
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
+                {playHistory.length === 0 ? (
+                  <EmptyState
+                    icon={<Clock className="h-6 w-6" strokeWidth={1.8} />}
+                    title="还没有播放记录"
+                    description="播放过的歌曲会自动保存在本地，方便随时续听。"
+                    action={
+                      <Button variant="soft" size="sm" onClick={() => setView({ type: 'search' })}>
+                        去发现好音乐
+                      </Button>
+                    }
+                  />
+                ) : (
+                  <div className="space-y-0.5">
+                    {playHistory.map((item, idx) => {
+                      const active = currentTrack?.id === item.id;
+                      return (
+                        <TrackContextMenu key={item.id} track={item}>
+                          <div
+                            onClick={() => void addTracks([item], true)}
+                            className={`group flex md:grid md:grid-cols-[40px_1fr_140px_96px] items-center justify-between gap-3 rounded-xl px-2.5 md:px-3 py-2 transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]'
+                                : 'hover:bg-[var(--bm-bg-hover)]'
+                            }`}
+                          >
+                            <div className="hidden md:flex items-center justify-center text-xs tabular-nums text-[var(--bm-text-muted)]">
+                              {active && isPlaying ? (
+                                <PlayingEqualizer />
+                              ) : (
+                                <>
+                                  <span className="group-hover:hidden">{idx + 1}</span>
+                                  <Play className="hidden h-3.5 w-3.5 fill-current text-[var(--bm-brand)] group-hover:block translate-x-[1px]" />
+                                </>
+                              )}
+                            </div>
+                            <div className="flex min-w-0 flex-1 items-center gap-3">
+                              <CoverArt src={item.cover} alt={item.title} size="sm" />
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-[13px] font-medium">{item.title}</p>
+                                <p className="mt-0.5 truncate text-[11px] text-[var(--bm-text-muted)]">
+                                  {item.authorMid ? (
+                                    <button
+                                      type="button"
+                                      onClick={(e) => {
+                                        e.stopPropagation();
+                                        if (item.authorMid) {
+                                          setView({
+                                            type: 'artist',
+                                            mid: item.authorMid,
+                                            name: item.author,
+                                          });
+                                        }
+                                      }}
+                                      className="md:hidden font-medium text-[var(--bm-text-secondary)] active:text-[var(--bm-brand)] cursor-pointer"
+                                    >
+                                      {item.author}
+                                    </button>
+                                  ) : (
+                                    <span className="md:hidden">{item.author}</span>
+                                  )}
+                                  <span className="md:hidden"> · </span>
+                                  听过 {item.playCount} 次 · {formatDuration(item.duration)}
+                                </p>
+                              </div>
+                            </div>
+                            <span
+                              onClick={(e) => {
+                                if (item.authorMid) {
+                                  e.stopPropagation();
+                                  setView({
+                                    type: 'artist',
+                                    mid: item.authorMid,
+                                    name: item.author,
+                                  });
+                                }
+                              }}
+                              className={`hidden md:block truncate text-xs text-[var(--bm-text-secondary)] ${
+                                item.authorMid ? 'hover:text-[var(--bm-brand)] hover:underline' : ''
+                              }`}
+                            >
+                              {item.author}
+                            </span>
+                            <div className="flex items-center justify-end gap-1 shrink-0">
+                              <span className="hidden md:inline text-xs tabular-nums text-[var(--bm-text-muted)]">
+                                {formatDuration(item.duration)}
+                              </span>
+                              <IconButton
+                                size="sm"
+                                aria-label="从历史记录移除"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void removePlayHistoryItem(item.id);
+                                }}
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </IconButton>
+                            </div>
+                          </div>
+                        </TrackContextMenu>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
             {/* 5. Favorite Music Artists View */}
             {view.type === 'artists' &&
               (favoriteArtists.length === 0 ? (
@@ -1503,6 +1787,7 @@ export function App() {
       <PlayerBar
         miniMode={miniMode}
         onToggleMiniMode={isDesktopTauri() ? () => void handleToggleMiniMode() : undefined}
+        onOpenArtist={(mid, name) => setView({ type: 'artist', mid, name })}
       />
 
       {/* Mobile Floating Translucent Liquid-Glass 3-Tab Pill Dock (< md) */}
@@ -1521,6 +1806,7 @@ export function App() {
                 view.type === 'settings'
                   ? 200
                   : view.type === 'playlist' ||
+                      view.type === 'history' ||
                       view.type === 'favorites' ||
                       view.type === 'artists' ||
                       view.type === 'artist'
@@ -1538,6 +1824,7 @@ export function App() {
           <FloatingTabPill
             active={
               view.type === 'playlist' ||
+              view.type === 'history' ||
               view.type === 'favorites' ||
               view.type === 'artists' ||
               view.type === 'artist'
@@ -1554,6 +1841,15 @@ export function App() {
           />
         </nav>
       </div>
+      )}
+
+      {/* Lightweight Toast Feedback */}
+      {toastMessage && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(140px+env(safe-area-inset-bottom,0px))] md:bottom-24 z-50 flex justify-center px-4">
+          <div className="rounded-full border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/95 px-4 py-2 text-xs font-medium text-[var(--bm-text-primary)] shadow-[var(--bm-shadow-float)] backdrop-blur-xl">
+            {toastMessage}
+          </div>
+        </div>
       )}
 
       {/* Right Queue Drawer */}

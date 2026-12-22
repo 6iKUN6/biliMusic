@@ -181,6 +181,45 @@ pub struct LyricsResponse {
     pub requires_login: bool,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayHistoryItem {
+    #[serde(flatten)]
+    pub track: TrackRecord,
+    pub played_at: i64,
+    pub play_count: u32,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LocalBackupData {
+    pub version: u32,
+    pub exported_at: i64,
+    #[serde(default)]
+    pub playlists: Vec<PlaylistRecord>,
+    #[serde(default)]
+    pub favorite_artists: Vec<ArtistRecord>,
+    #[serde(default)]
+    pub track_trims: Vec<TrackTrim>,
+    #[serde(default)]
+    pub play_history: Vec<PlayHistoryItem>,
+    #[serde(default)]
+    pub search_history: Vec<String>,
+    #[serde(default)]
+    pub settings: std::collections::HashMap<String, String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BackupImportSummary {
+    pub playlists_imported: usize,
+    pub tracks_imported: usize,
+    pub artists_imported: usize,
+    pub history_imported: usize,
+    pub trims_imported: usize,
+    pub settings_imported: usize,
+}
+
 pub fn quality_label(id: u64) -> String {
     match id {
         30251 => "Hi-Res 无损".to_string(),

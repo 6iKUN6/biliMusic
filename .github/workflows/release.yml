@@ -15,15 +15,12 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - label: macOS ARM64
+          - label: macOS (ARM64 + Intel)
             platform: macos-latest
-            args: '--target aarch64-apple-darwin'
-          - label: macOS Intel
-            platform: macos-latest
-            args: '--target x86_64-apple-darwin'
+            is_macos: true
           - label: Windows x64
             platform: windows-latest
-            args: ''
+            is_macos: false
 
     runs-on: ${{ matrix.platform }}
 
@@ -43,7 +40,7 @@ jobs:
       - name: Setup Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.platform == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.is_macos && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -51,7 +48,8 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build desktop bundle and upload to draft Release
+      - name: Build macOS ARM64 bundle and upload to draft Release
+        if: matrix.is_macos
         uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -62,7 +60,34 @@ jobs:
           releaseBody: 'See [CHANGELOG.md](./CHANGELOG.md) for details.'
           releaseDraft: true
           prerelease: false
-          args: ${{ matrix.args }}
+          args: '--target aarch64-apple-darwin'
+
+      - name: Build macOS Intel bundle and upload to draft Release
+        if: matrix.is_macos
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/bilimusic
+          tagName: ${{ github.ref_name }}
+          releaseName: 'BiliMusic ${{ github.ref_name }}'
+          releaseBody: 'See [CHANGELOG.md](./CHANGELOG.md) for details.'
+          releaseDraft: true
+          prerelease: false
+          args: '--target x86_64-apple-darwin'
+
+      - name: Build Windows x64 bundle and upload to draft Release
+        if: '!matrix.is_macos'
+        uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          projectPath: apps/bilimusic
+          tagName: ${{ github.ref_name }}
+          releaseName: 'BiliMusic ${{ github.ref_name }}'
+          releaseBody: 'See [CHANGELOG.md](./CHANGELOG.md) for details.'
+          releaseDraft: true
+          prerelease: false
 
   publish-android:
     name: Build & Sign Android APK
@@ -215,9 +240,68 @@ jobs:
         run: |
           gh release upload "$TARGET_TAG" web-bundle.tar.gz update.json --clobber
 
+  publish-ios:
+    name: Build Unsigned iOS IPA
+    needs: publish-desktop
+    runs-on: macos-latest
+    continue-on-error: true
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+
+      - name: Setup Rust stable with iOS target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Rust cache
+        uses: swatinem/rust-cache@v2
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Initialize, patch Info.plist & archive unsigned iOS app
+        working-directory: apps/bilimusic
+        run: |
+          ./node_modules/.bin/tauri ios init --ci
+          ./node_modules/.bin/tauri icon src/assets/logo-pink-white.png
+          bash ../../scripts/patch-ios-config.sh
+          ./node_modules/.bin/tauri ios build --ci --no-sign --archive-only --target aarch64
+
+      - name: Package unsigned IPA and upload to Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TARGET_TAG: ${{ github.ref_name }}
+        run: |
+          APP_BUNDLE=$(find apps/bilimusic/src-tauri/gen/apple/build -type d -name "*.app" | head -n 1)
+          if [ -z "$APP_BUNDLE" ]; then
+            echo "Error: Could not find archived .app bundle under apps/bilimusic/src-tauri/gen/apple/build"
+            find apps/bilimusic/src-tauri/gen/apple/build -maxdepth 4 || true
+            exit 1
+          fi
+          echo "Found app bundle: $APP_BUNDLE"
+          OUT_IPA="BiliMusic-${TARGET_TAG}-ios-arm64-unsigned.ipa"
+          rm -rf /tmp/ipa-stage
+          mkdir -p /tmp/ipa-stage/Payload
+          cp -R "$APP_BUNDLE" /tmp/ipa-stage/Payload/
+          (cd /tmp/ipa-stage && zip -qry "$GITHUB_WORKSPACE/$OUT_IPA" Payload)
+          rm -rf /tmp/ipa-stage
+          ls -lh "$OUT_IPA"
+          gh release upload "$TARGET_TAG" "$OUT_IPA" --clobber
+
   finalize-release:
     name: Publish Release & Sync Homebrew Tap
-    needs: [publish-desktop, publish-android, publish-web-bundle]
+    needs: [publish-desktop, publish-android, publish-web-bundle, publish-ios]
     runs-on: ubuntu-latest
 
     steps:
