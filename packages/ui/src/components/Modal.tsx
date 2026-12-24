@@ -16,11 +16,11 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
   return (
     <DialogPrimitive.Root open={open} onOpenChange={(next) => !next && onClose()}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px]" />
+        <DialogPrimitive.Overlay className="bm-overlay-anim fixed inset-0 z-50 bg-black/35 backdrop-blur-[2px]" />
         <DialogPrimitive.Content
           aria-describedby={undefined}
           className={cn(
-            'fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-[var(--bm-radius-lg)] bg-[var(--bm-bg-elevated)] p-6 shadow-[var(--bm-shadow-md)] border border-[var(--bm-border)] outline-none',
+            'bm-modal-anim fixed left-1/2 top-1/2 z-50 w-[calc(100%-2rem)] max-w-md max-h-[calc(100dvh-2rem-env(safe-area-inset-top,0px)-env(safe-area-inset-bottom,0px))] overflow-y-auto -translate-x-1/2 -translate-y-1/2 rounded-[var(--bm-radius-lg)] bg-[var(--bm-bg-elevated)] p-6 shadow-[var(--bm-shadow-md)] border border-[var(--bm-border)] outline-none',
             className,
           )}
         >

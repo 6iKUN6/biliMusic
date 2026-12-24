@@ -89,7 +89,7 @@ export function Sheet({
   return (
     <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
       <DialogPrimitive.Portal>
-        <DialogPrimitive.Overlay className="fixed inset-0 z-40 bg-black/25 backdrop-blur-[1px]" />
+        <DialogPrimitive.Overlay className="bm-overlay-anim fixed inset-0 z-40 bg-black/25 backdrop-blur-[1px]" />
         <DialogPrimitive.Content
           aria-describedby={description ? undefined : undefined}
           onTouchStart={handleTouchStart}
@@ -101,11 +101,12 @@ export function Sheet({
               ? {
                   transform: `translate3d(${dragX}px, 0, 0)`,
                   transition: dragging ? 'none' : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)',
+                  animation: 'none',
                 }
               : { transition: 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)' }
           }
           className={cn(
-            'fixed top-0 bottom-0 right-0 z-50 flex h-[100dvh] max-h-[100dvh] w-96 max-w-[90vw] flex-col border-l border-[var(--bm-border)] bg-[var(--bm-bg-elevated)] shadow-[var(--bm-shadow-md)] outline-none',
+            'bm-sheet-anim fixed top-0 bottom-0 right-0 z-50 flex h-[100dvh] max-h-[100dvh] w-96 max-w-[90vw] flex-col border-l border-[var(--bm-border)] bg-[var(--bm-bg-elevated)] shadow-[var(--bm-shadow-md)] outline-none',
             className,
           )}
         >
