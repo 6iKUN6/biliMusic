@@ -61,6 +61,7 @@ import { SettingsView } from './components/SettingsView';
 import { ArtistView } from './components/ArtistView';
 import { SearchBox } from './components/SearchBox';
 import { UpdateModal } from './components/UpdateModal';
+import { MobileDiscDock } from './components/MobileDiscDock';
 import { isDesktopTauri, isMacDesktop, WindowControls } from './components/WindowControls';
 
 type NavView =
@@ -841,34 +842,43 @@ export function App() {
             </div>
           </header>
 
-          {/* Mobile Clean Header (< md) */}
+          {/* Mobile Clean Header (< md): Left User Avatar, Right Theme Toggle + Settings */}
           <header className="flex md:hidden shrink-0 items-center justify-between px-5 pb-2 pt-[max(12px,calc(env(safe-area-inset-top,0px)+8px))] bg-[var(--bm-bg-header)] backdrop-blur-xl">
-            <div className="flex items-center gap-2.5">
-              <BrandLogo variant={logoVariant} size="sm" />
-              {view.type !== 'search' && view.type !== 'import' && (
-                <span className="text-[17px] font-bold tracking-tight text-[var(--bm-text-primary)]">
-                  {view.type === 'favorites' ||
-                  view.type === 'playlist' ||
-                  view.type === 'history' ||
-                  view.type === 'artists'
-                    ? '我的曲库'
-                    : view.type === 'artist'
-                      ? view.name || 'UP 主主页'
-                      : '设置'}
-                </span>
-              )}
-            </div>
-
-            <div className="flex items-center gap-2">
-              <ThemeToggle />
+            <div className="flex items-center gap-2.5 min-w-0">
               <button
                 type="button"
                 onClick={() => (user ? setView({ type: 'settings' }) : setLoginOpen(true))}
-                aria-label="Account"
+                aria-label={user ? `账号：${user.uname}` : '登录 B站账号'}
                 className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full cursor-pointer transition-transform active:scale-95"
               >
                 <Avatar src={user?.face} alt={user?.uname} size="md" />
               </button>
+              <span className="truncate text-[17px] font-bold tracking-tight text-[var(--bm-text-primary)]">
+                {view.type === 'search' || view.type === 'import'
+                  ? 'BiliMusic'
+                  : view.type === 'favorites' ||
+                      view.type === 'playlist' ||
+                      view.type === 'history' ||
+                      view.type === 'artists'
+                    ? '我的曲库'
+                    : view.type === 'artist'
+                      ? view.name || 'UP 主主页'
+                      : '设置'}
+              </span>
+            </div>
+
+            <div className="flex items-center gap-1.5 shrink-0">
+              <ThemeToggle />
+              <IconButton
+                size="md"
+                active={view.type === 'settings'}
+                aria-label="设置"
+                onClick={() =>
+                  setView((prev) => (prev.type === 'settings' ? { type: 'search' } : { type: 'settings' }))
+                }
+              >
+                <Settings className="h-[18px] w-[18px]" strokeWidth={2} />
+              </IconButton>
             </div>
           </header>
 
@@ -988,7 +998,7 @@ export function App() {
           <div className="flex-1 overflow-y-auto px-4 pt-3 md:px-6 md:py-6">
             <div
               key={view.type === 'playlist' ? `playlist_${view.playlistId}` : view.type}
-              className="bm-view-enter min-h-full pb-[calc(188px+env(safe-area-inset-bottom,0px))] md:pb-6"
+              className="bm-view-enter min-h-full pb-[calc(112px+env(safe-area-inset-bottom,0px))] md:pb-6"
             >
             {/* 1. Search & Daily Music Recommendations View */}
             {view.type === 'search' &&
@@ -1139,7 +1149,11 @@ export function App() {
                             <IconButton
                               size="sm"
                               active={favoritedBvids.has(item.bvid)}
-                              className="md:hidden"
+                              className={
+                                favoritedBvids.has(item.bvid)
+                                  ? 'opacity-100'
+                                  : 'md:opacity-0 md:group-hover:opacity-100 transition-opacity'
+                              }
                               aria-label={favoritedBvids.has(item.bvid) ? '取消收藏' : '收藏到歌单'}
                               onClick={(e) => {
                                 e.stopPropagation();
@@ -1324,7 +1338,11 @@ export function App() {
                                 <IconButton
                                   size="sm"
                                   active={favoritedTrackIds.has(track.id)}
-                                  className="md:hidden"
+                                  className={
+                                    favoritedTrackIds.has(track.id)
+                                      ? 'opacity-100'
+                                      : 'md:opacity-0 md:group-hover:opacity-100 transition-opacity'
+                                  }
                                   aria-label={
                                     favoritedTrackIds.has(track.id) ? '取消收藏' : '收藏到歌单'
                                   }
@@ -1571,7 +1589,11 @@ export function App() {
                               <IconButton
                                 size="sm"
                                 active={favoritedBvids.has(m.bvid)}
-                                className="md:hidden"
+                                className={
+                                  favoritedBvids.has(m.bvid)
+                                    ? 'opacity-100'
+                                    : 'md:opacity-0 md:group-hover:opacity-100 transition-opacity'
+                                }
                                 aria-label={
                                   favoritedBvids.has(m.bvid) ? '取消收藏' : '收藏到本地歌单'
                                 }
@@ -2017,62 +2039,39 @@ export function App() {
         onOpenArtist={(mid, name) => setView({ type: 'artist', mid, name })}
       />
 
-      {/* Mobile Floating Translucent Liquid-Glass 3-Tab Pill Dock (< md) */}
+      {/* Mobile Single-Layer Liquid-Glass Dock: [Discover] (Spinning Vinyl Disc) [Library] */}
       {!miniMode && (
-      <div className="pointer-events-none fixed inset-x-0 bottom-[max(16px,calc(env(safe-area-inset-bottom,0px)+12px))] z-30 flex justify-center px-6 md:hidden">
-        <nav
-          aria-label="Primary Mobile Navigation"
-          className="pointer-events-auto relative grid w-full max-w-[276px] grid-cols-3 rounded-full border border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] p-1.5 shadow-[var(--bm-shadow-float)] backdrop-blur-2xl"
-        >
-          {/* Sliding Spring Pink Capsule Indicator */}
-          <span
-            aria-hidden="true"
-            className="pointer-events-none absolute inset-y-1.5 left-1.5 w-[calc((100%-12px)/3)] rounded-full bg-[var(--bm-brand)] shadow-[var(--bm-shadow-brand)] transition-transform duration-300 ease-[cubic-bezier(0.34,1.35,0.64,1)]"
-            style={{
-              transform: `translateX(${
-                view.type === 'settings'
-                  ? 200
-                  : view.type === 'playlist' ||
-                      view.type === 'history' ||
-                      view.type === 'favorites' ||
-                      view.type === 'artists' ||
-                      view.type === 'artist'
-                    ? 100
-                    : 0
-              }%)`,
-            }}
-          />
-          <FloatingTabPill
-            active={view.type === 'search' || view.type === 'import'}
-            icon={<Search className="h-[17px] w-[17px]" strokeWidth={2.1} />}
-            label="发现"
-            onClick={() => setView({ type: 'search' })}
-          />
-          <FloatingTabPill
-            active={
-              view.type === 'playlist' ||
-              view.type === 'history' ||
-              view.type === 'favorites' ||
-              view.type === 'artists' ||
-              view.type === 'artist'
-            }
-            icon={<Heart className="h-[17px] w-[17px]" strokeWidth={2.1} />}
-            label="曲库"
-            onClick={() => setView({ type: 'playlist', playlistId: defaultPlaylistId })}
-          />
-          <FloatingTabPill
-            active={view.type === 'settings'}
-            icon={<Settings className="h-[17px] w-[17px]" strokeWidth={2.1} />}
-            label="设置"
-            onClick={() => setView({ type: 'settings' })}
-          />
-        </nav>
-      </div>
+        <div className="pointer-events-none fixed inset-x-0 bottom-[max(16px,calc(env(safe-area-inset-bottom,0px)+12px))] z-30 flex justify-center px-6 md:hidden">
+          <nav
+            aria-label="Primary Mobile Navigation"
+            className="pointer-events-auto relative grid w-full max-w-[272px] grid-cols-[1fr_76px_1fr] items-center rounded-full border border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] px-2 py-1.5 shadow-[var(--bm-shadow-float)] backdrop-blur-2xl"
+          >
+            <FloatingTabPill
+              active={view.type === 'search' || view.type === 'import'}
+              icon={<Search className="h-[17px] w-[17px]" strokeWidth={2.1} />}
+              label="发现"
+              onClick={() => setView({ type: 'search' })}
+            />
+            <MobileDiscDock onHint={showToast} />
+            <FloatingTabPill
+              active={
+                view.type === 'playlist' ||
+                view.type === 'history' ||
+                view.type === 'favorites' ||
+                view.type === 'artists' ||
+                view.type === 'artist'
+              }
+              icon={<Heart className="h-[17px] w-[17px]" strokeWidth={2.1} />}
+              label="曲库"
+              onClick={() => setView({ type: 'playlist', playlistId: defaultPlaylistId })}
+            />
+          </nav>
+        </div>
       )}
 
       {/* Lightweight Toast Feedback */}
       {toastMessage && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(140px+env(safe-area-inset-bottom,0px))] md:bottom-24 z-50 flex justify-center px-4">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(94px+env(safe-area-inset-bottom,0px))] md:bottom-24 z-50 flex justify-center px-4">
           <div className="rounded-full border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/95 px-4 py-2 text-xs font-medium text-[var(--bm-text-primary)] shadow-[var(--bm-shadow-float)] backdrop-blur-xl">
             {toastMessage}
           </div>
@@ -2191,9 +2190,9 @@ function FloatingTabPill({
     <button
       type="button"
       onClick={onClick}
-      className={`relative z-10 flex h-11 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors duration-200 cursor-pointer active:scale-95 ${
+      className={`relative z-10 flex h-10 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer active:scale-95 ${
         active
-          ? 'text-white'
+          ? 'bg-[var(--bm-brand)] text-white shadow-[var(--bm-shadow-brand)]'
           : 'text-[var(--bm-text-secondary)] hover:text-[var(--bm-text-primary)]'
       }`}
     >

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import {
   ChevronDown,
+  ChevronUp,
   Disc3,
   ExternalLink,
   Gauge,
@@ -34,6 +35,7 @@ import {
   CoverArt,
   IconButton,
   Modal,
+  Sheet,
   Slider,
   Tooltip,
   VinylDisc,
@@ -101,6 +103,7 @@ export function PlayerBar({
     volume,
     playbackRate,
     sleepTimer,
+    togglePlayNonce,
     queueSheetOpen,
     playerExpanded: expanded,
     autoSkipIntroOutro,
@@ -122,6 +125,7 @@ export function PlayerBar({
     clearSleepTimer,
     persistPlaybackPosition,
     consumeSavedPosition,
+    setPlaybackProgress,
     setCurrentTrackTrim,
     clearCurrentTrackTrim,
     refreshRelatedForCurrent,
@@ -145,17 +149,88 @@ export function PlayerBar({
   const [swipeY, setSwipeY] = useState(0);
   const [swipeX, setSwipeX] = useState(0);
   const [swipingDown, setSwipingDown] = useState(false);
+  const [coverSwipeX, setCoverSwipeX] = useState(0);
+  const [coverSwiping, setCoverSwiping] = useState(false);
+  const [relatedSheetOpen, setRelatedSheetOpen] = useState(false);
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
   const lastPersistTimeRef = useRef<number>(0);
+  const lastProgressSyncRef = useRef<number>(0);
   const expandedBodyRef = useRef<HTMLDivElement>(null);
+  const coverTouchRef = useRef<{
+    startX: number;
+    startY: number;
+    startTime: number;
+    axis: 'none' | 'x' | 'y';
+  } | null>(null);
   const swipeTouchRef = useRef<{
     startX: number;
     startY: number;
     startTime: number;
     canPullDown: boolean;
     canEdgeSwipe: boolean;
-    axis: 'none' | 'y' | 'x' | 'other';
+    canSwipeUp: boolean;
+    axis: 'none' | 'y' | 'up' | 'x' | 'other';
   } | null>(null);
+
+  const handleCoverTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    const t = e.touches[0];
+    // Leave left 44px edge for edge-swipe-to-dismiss
+    if (!t || t.clientX <= 44 || queue.length <= 1) {
+      coverTouchRef.current = null;
+      return;
+    }
+    coverTouchRef.current = {
+      startX: t.clientX,
+      startY: t.clientY,
+      startTime: performance.now(),
+      axis: 'none',
+    };
+  };
+
+  const handleCoverTouchMove = (e: TouchEvent<HTMLDivElement>) => {
+    const st = coverTouchRef.current;
+    const t = e.touches[0];
+    if (!st || !t) return;
+    const dx = t.clientX - st.startX;
+    const dy = t.clientY - st.startY;
+    if (st.axis === 'none') {
+      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+        st.axis = 'x';
+        setCoverSwiping(true);
+        e.stopPropagation();
+      } else if (Math.abs(dy) > 12) {
+        st.axis = 'y';
+        return;
+      } else {
+        return;
+      }
+    }
+    if (st.axis === 'x') {
+      e.stopPropagation();
+      setCoverSwipeX(Math.max(-130, Math.min(130, dx * 0.65)));
+    }
+  };
+
+  const handleCoverTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
+    const st = coverTouchRef.current;
+    coverTouchRef.current = null;
+    if (!st || st.axis !== 'x') {
+      setCoverSwiping(false);
+      setCoverSwipeX(0);
+      return;
+    }
+    e.stopPropagation();
+    const elapsed = Math.max(1, performance.now() - st.startTime);
+    const dist = coverSwipeX;
+    const velocity = Math.abs(dist) / elapsed;
+    setCoverSwiping(false);
+    setCoverSwipeX(0);
+    if (dist <= -52 || (dist < -24 && velocity > 0.38)) {
+      void nextTrack();
+    } else if (dist >= 52 || (dist > 24 && velocity > 0.38)) {
+      void prevTrack();
+    }
+  };
 
   const handlePlayerTouchStart = (e: TouchEvent<HTMLDivElement>) => {
     const t = e.touches[0];
@@ -163,7 +238,8 @@ export function PlayerBar({
     const scrollTop = expandedBodyRef.current?.scrollTop ?? 0;
     const canPullDown = scrollTop <= 4;
     const canEdgeSwipe = t.clientX <= 52;
-    if (!canPullDown && !canEdgeSwipe) {
+    const canSwipeUp = !showLyrics;
+    if (!canPullDown && !canEdgeSwipe && !canSwipeUp) {
       swipeTouchRef.current = null;
       return;
     }
@@ -173,6 +249,7 @@ export function PlayerBar({
       startTime: performance.now(),
       canPullDown,
       canEdgeSwipe,
+      canSwipeUp,
       axis: 'none',
     };
   };
@@ -190,6 +267,8 @@ export function PlayerBar({
       } else if (st.canPullDown && dy > 12 && dy > Math.abs(dx) * 1.25) {
         st.axis = 'y';
         setSwipingDown(true);
+      } else if (st.canSwipeUp && dy < -18 && Math.abs(dy) > Math.abs(dx) * 1.35) {
+        st.axis = 'up';
       } else if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
         st.axis = 'other';
         return;
@@ -204,10 +283,24 @@ export function PlayerBar({
     }
   };
 
-  const handlePlayerTouchEnd = () => {
+  const handlePlayerTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
     const st = swipeTouchRef.current;
     swipeTouchRef.current = null;
-    if (!st || (st.axis !== 'y' && st.axis !== 'x')) {
+    if (!st) {
+      setSwipingDown(false);
+      setSwipeY(0);
+      setSwipeX(0);
+      return;
+    }
+    if (st.axis === 'up') {
+      const endY = e.changedTouches[0]?.clientY ?? st.startY;
+      const upDist = st.startY - endY;
+      if (upDist > 58) {
+        setRelatedSheetOpen(true);
+      }
+      return;
+    }
+    if (st.axis !== 'y' && st.axis !== 'x') {
       setSwipingDown(false);
       setSwipeY(0);
       setSwipeX(0);
@@ -343,10 +436,11 @@ export function PlayerBar({
     });
   }, [currentTrack, nextTrack, prevTrack]);
 
-  // Close volume popover when clicking outside or collapsing fullscreen player
+  // Close volume popover & related sheet when collapsing fullscreen player
   useEffect(() => {
     if (!expanded) {
       setVolumePopoverOpen(false);
+      setRelatedSheetOpen(false);
       return;
     }
     if (!volumePopoverOpen) return;
@@ -358,6 +452,47 @@ export function PlayerBar({
     window.addEventListener('pointerdown', handleOutside);
     return () => window.removeEventListener('pointerdown', handleOutside);
   }, [expanded, volumePopoverOpen]);
+
+  // Respond to external play/pause toggle requests (e.g. long-pressing center mobile disc)
+  useEffect(() => {
+    if (togglePlayNonce > 0) {
+      handleTogglePlayRef.current();
+    }
+  }, [togglePlayNonce]);
+
+  // Desktop keyboard shortcuts (Space: play/pause, Alt+Left/Right: prev/next)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.code === 'Space' && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        if (queue.length > 0) {
+          e.preventDefault();
+          handleTogglePlayRef.current();
+        }
+      } else if (e.altKey && e.key === 'ArrowLeft') {
+        if (queue.length > 0) {
+          e.preventDefault();
+          void prevTrack();
+        }
+      } else if (e.altKey && e.key === 'ArrowRight') {
+        if (queue.length > 0) {
+          e.preventDefault();
+          void nextTrack();
+        }
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [queue.length, prevTrack, nextTrack]);
 
   // Sync playback rate to HTMLAudioElement
   useEffect(() => {
@@ -501,6 +636,11 @@ export function PlayerBar({
     setCurrentTime(time);
 
     const nowMs = Date.now();
+    if (nowMs - lastProgressSyncRef.current >= 350) {
+      lastProgressSyncRef.current = nowMs;
+      const totalDur = audioRef.current?.duration || currentTrack?.duration || 0;
+      setPlaybackProgress(totalDur > 0 ? time / totalDur : 0);
+    }
     if (nowMs - lastPersistTimeRef.current >= 5000 && time > 1) {
       lastPersistTimeRef.current = nowMs;
       persistPlaybackPosition(time);
@@ -946,7 +1086,7 @@ export function PlayerBar({
           {/* Body */}
           <div
             ref={expandedBodyRef}
-            className="relative z-10 flex flex-1 min-h-0 flex-col md:flex-row items-center justify-start md:justify-center gap-7 md:gap-14 overflow-y-auto px-5 sm:px-6 pt-4 pb-[calc(32px+env(safe-area-inset-bottom,0px))]"
+            className="relative z-10 flex flex-1 min-h-0 flex-col md:flex-row items-center justify-center gap-6 md:gap-14 overflow-y-auto px-5 sm:px-6 pt-2 pb-[calc(24px+env(safe-area-inset-bottom,0px))]"
           >
             {/* Left / Top: Rotating Vinyl CD, Modern Cover, or Synced AI/CC Lyrics */}
             <div className="flex w-full max-w-sm flex-col items-center">
@@ -964,25 +1104,46 @@ export function PlayerBar({
                     }
                   }}
                 />
-              ) : artStyle === 'vinyl' ? (
-                <VinylDisc
-                  src={currentTrack.cover}
-                  alt={currentTrack.title}
-                  playing={isPlaying}
-                  onClick={handleTogglePlay}
-                />
               ) : (
                 <div
-                  onClick={handleTogglePlay}
-                  className="h-64 w-64 sm:h-72 sm:w-72 overflow-hidden rounded-3xl shadow-[var(--bm-shadow-md)] ring-1 ring-black/8 bg-[var(--bm-brand-soft)] cursor-pointer"
+                  onTouchStart={handleCoverTouchStart}
+                  onTouchMove={handleCoverTouchMove}
+                  onTouchEnd={handleCoverTouchEnd}
+                  onTouchCancel={handleCoverTouchEnd}
+                  style={{
+                    transform:
+                      coverSwipeX !== 0 ? `translate3d(${coverSwipeX}px, 0, 0)` : undefined,
+                    opacity:
+                      coverSwipeX !== 0
+                        ? Math.max(0.55, 1 - Math.abs(coverSwipeX) / 220)
+                        : undefined,
+                    transition: coverSwiping
+                      ? 'none'
+                      : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease',
+                  }}
+                  className="flex items-center justify-center"
                 >
-                  {currentTrack.cover && (
-                    <img
+                  {artStyle === 'vinyl' ? (
+                    <VinylDisc
                       src={currentTrack.cover}
                       alt={currentTrack.title}
-                      referrerPolicy="no-referrer"
-                      className="h-full w-full object-cover"
+                      playing={isPlaying}
+                      onClick={handleTogglePlay}
                     />
+                  ) : (
+                    <div
+                      onClick={handleTogglePlay}
+                      className="h-64 w-64 sm:h-72 sm:w-72 overflow-hidden rounded-3xl shadow-[var(--bm-shadow-md)] ring-1 ring-black/8 bg-[var(--bm-brand-soft)] cursor-pointer"
+                    >
+                      {currentTrack.cover && (
+                        <img
+                          src={currentTrack.cover}
+                          alt={currentTrack.title}
+                          referrerPolicy="no-referrer"
+                          className="h-full w-full object-cover"
+                        />
+                      )}
+                    </div>
                   )}
                 </div>
               )}
@@ -1344,11 +1505,24 @@ export function PlayerBar({
                   </div>
                 </div>
               </Modal>
+
+              {/* Mobile Compact Related Recommendations Trigger (swipe up or tap to open Sheet) */}
+              <button
+                type="button"
+                onClick={() => setRelatedSheetOpen(true)}
+                className="mt-6 flex md:hidden items-center justify-center gap-1.5 rounded-full border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/75 px-4 py-1.5 text-xs font-medium text-[var(--bm-text-secondary)] backdrop-blur-md transition-colors active:scale-95 cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-[var(--bm-brand)]" />
+                <span>
+                  相似推荐{recommended.length > 0 ? ` (${recommended.length})` : ''} · 上滑查看
+                </span>
+                <ChevronUp className="h-3.5 w-3.5 text-[var(--bm-text-muted)]" />
+              </button>
             </div>
 
-            {/* Right / Bottom: Bilibili Related Recommendations */}
+            {/* Desktop Right Panel: Bilibili Related Recommendations */}
             {recommended.length > 0 && (
-              <div className="w-full max-w-sm space-y-3 rounded-2xl border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/80 p-4 backdrop-blur-md">
+              <div className="hidden md:block w-full max-w-sm space-y-3 rounded-2xl border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/80 p-4 backdrop-blur-md">
                 <div className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--bm-text-secondary)]">
                   <span className="flex items-center gap-1.5">
                     <Sparkles className="h-3.5 w-3.5 text-[var(--bm-brand)]" />
@@ -1404,78 +1578,71 @@ export function PlayerBar({
               </div>
             )}
           </div>
-        </div>
-      )}
-
-      {/* Mobile Floating Glass Mini Player (< md, shown only when a track is loaded) */}
-      {currentTrack && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(max(16px,env(safe-area-inset-bottom,0px)+12px)+68px)] z-30 flex justify-center px-4 md:hidden">
-          <div className="pointer-events-auto relative flex h-14 w-full max-w-md items-center justify-between gap-2.5 overflow-hidden rounded-2xl border border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] px-2.5 shadow-[var(--bm-shadow-float)] backdrop-blur-2xl">
-            <div
-              onClick={() => setExpanded(true)}
-              className="flex min-w-0 flex-1 items-center gap-2.5 cursor-pointer"
-            >
-              <CoverArt
-                src={currentTrack.cover}
-                alt={currentTrack.title}
+          {/* Mobile Related Recommendations Drawer */}
+          <Sheet
+            open={relatedSheetOpen}
+            onOpenChange={setRelatedSheetOpen}
+            title="B站相似推荐"
+            description="点击直接听歌 · 保留当前推荐列表"
+            headerAction={
+              <Button
                 size="sm"
-                className="rounded-xl"
-              />
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-[13px] font-semibold text-[var(--bm-text-primary)] leading-tight">
-                  {currentTrack.title}
-                </p>
-                <p className="mt-0.5 truncate text-[11px] text-[var(--bm-text-muted)] leading-tight">
-                  {currentTrack.author} · {formatDuration(displayTime)} /{' '}
-                  {formatDuration(effectiveDuration)}
-                </p>
+                variant="ghost"
+                disabled={loadingRelated}
+                icon={<RefreshCw className={`h-3.5 w-3.5 ${loadingRelated ? 'animate-spin' : ''}`} />}
+                onClick={() => void refreshRelatedForCurrent(true)}
+              >
+                换一批
+              </Button>
+            }
+          >
+            {recommended.length === 0 ? (
+              <div className="py-12 text-center text-xs text-[var(--bm-text-muted)]">
+                {loadingRelated ? '正在加载相似推荐...' : '暂无相似推荐，可点右上角换一批'}
               </div>
-            </div>
-
-            <div className="flex items-center gap-1 shrink-0">
-              <IconButton
-                variant="brand"
-                size="md"
-                className="h-8 w-8"
-                onClick={handleTogglePlay}
-                disabled={isLoadingStream}
-                aria-label={isPlaying ? 'Pause' : 'Play'}
-              >
-                {isLoadingStream ? (
-                  <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
-                ) : isPlaying ? (
-                  <Pause className="h-3.5 w-3.5 fill-current" />
-                ) : (
-                  <Play className="h-3.5 w-3.5 fill-current translate-x-[1px]" />
-                )}
-              </IconButton>
-
-              <IconButton
-                size="sm"
-                onClick={() => void nextTrack()}
-                disabled={queue.length === 0}
-              >
-                <SkipForward className="h-4 w-4 fill-current" strokeWidth={1.75} />
-              </IconButton>
-
-              <IconButton
-                size="sm"
-                active={queueSheetOpen}
-                onClick={() => setQueueSheetOpen(!queueSheetOpen)}
-                aria-label="Queue"
-              >
-                <ListMusic className="h-4 w-4" strokeWidth={1.85} />
-              </IconButton>
-            </div>
-
-            {/* Hairline bottom progress bar inside glass card */}
-            <div className="pointer-events-none absolute inset-x-3 bottom-0 h-[2px] overflow-hidden rounded-full bg-[var(--bm-border)]/70">
-              <div
-                className="h-full rounded-full bg-[var(--bm-brand)] transition-all duration-150"
-                style={{ width: `${progressPercent}%` }}
-              />
-            </div>
-          </div>
+            ) : (
+              <div className="space-y-1.5">
+                {recommended.map((item) => {
+                  const isCurrent = currentTrack?.bvid === item.bvid;
+                  return (
+                    <div
+                      key={item.id}
+                      onClick={() => {
+                        void addTracks([item], true, { preserveRelated: true });
+                        setRelatedSheetOpen(false);
+                      }}
+                      className={`flex items-center justify-between gap-2.5 rounded-xl px-2.5 py-2 transition-colors cursor-pointer ${
+                        isCurrent
+                          ? 'bg-[var(--bm-brand-soft)]'
+                          : 'hover:bg-[var(--bm-bg-hover)]'
+                      }`}
+                    >
+                      <div className="flex min-w-0 items-center gap-2.5">
+                        <CoverArt src={item.cover} alt={item.title} size="sm" />
+                        <div className="min-w-0">
+                          <p
+                            className={`truncate text-xs font-medium ${
+                              isCurrent
+                                ? 'text-[var(--bm-brand)]'
+                                : 'text-[var(--bm-text-primary)]'
+                            }`}
+                          >
+                            {item.title}
+                          </p>
+                          <p className="truncate text-[11px] text-[var(--bm-text-muted)]">
+                            {item.author}
+                          </p>
+                        </div>
+                      </div>
+                      <span className="shrink-0 text-[11px] tabular-nums text-[var(--bm-text-muted)]">
+                        {formatDuration(item.duration)}
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </Sheet>
         </div>
       )}
 
@@ -1502,7 +1669,11 @@ export function PlayerBar({
                 <p className="truncate text-[13px] font-semibold text-[var(--bm-text-primary)]">
                   {currentTrack ? currentTrack.title : '等待播放'}
                 </p>
-                {qualityLabel && <Badge className="shrink-0">{qualityLabel}</Badge>}
+                {qualityLabel && (
+                  <Badge className="shrink-0 whitespace-nowrap">
+                    {compactQualityLabel(qualityLabel)}
+                  </Badge>
+                )}
               </div>
               <p className="mt-0.5 truncate text-xs text-[var(--bm-text-muted)]">
                 {currentTrack ? currentTrack.author : '搜索歌曲或粘贴 BV 号开始听歌'}
@@ -1535,7 +1706,22 @@ export function PlayerBar({
                       : '随机播放'
                 }
               >
-                <IconButton size="sm" onClick={togglePlayMode} active={playMode !== 'list'}>
+                <IconButton
+                  size="sm"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    const nextMode =
+                      playMode === 'list' ? 'single' : playMode === 'single' ? 'shuffle' : 'list';
+                    togglePlayMode();
+                    setSkipNotice(
+                      nextMode === 'single'
+                        ? '单曲循环'
+                        : nextMode === 'shuffle'
+                          ? '随机播放'
+                          : '列表循环',
+                    );
+                  }}
+                >
                   {playMode === 'single' ? (
                     <Repeat1 className="h-4 w-4" strokeWidth={2} />
                   ) : playMode === 'shuffle' ? (

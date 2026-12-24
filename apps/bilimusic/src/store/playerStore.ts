@@ -67,6 +67,8 @@ interface PlayerStore {
   playbackRate: number;
   sleepTimer: SleepTimerState;
   savedPositionSec: number;
+  playbackProgress: number;
+  togglePlayNonce: number;
   error: string | null;
   queueSheetOpen: boolean;
   playerExpanded: boolean;
@@ -144,6 +146,8 @@ interface PlayerStore {
   clearSleepTimer: () => void;
   persistPlaybackPosition: (sec: number) => void;
   consumeSavedPosition: () => number | null;
+  setPlaybackProgress: (ratio: number) => void;
+  requestTogglePlay: () => void;
   nextTrack: () => Promise<void>;
   prevTrack: () => Promise<void>;
   retryCurrentTrack: () => Promise<void>;
@@ -163,6 +167,8 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
   playbackRate: 1,
   sleepTimer: null,
   savedPositionSec: 0,
+  playbackProgress: 0,
+  togglePlayNonce: 0,
   error: null,
   queueSheetOpen: false,
   playerExpanded: false,
@@ -807,6 +813,15 @@ export const usePlayerStore = create<PlayerStore>((set, get) => ({
       return pos;
     }
     return null;
+  },
+
+  setPlaybackProgress: (ratio) => {
+    const clamped = Math.min(1, Math.max(0, Number.isFinite(ratio) ? ratio : 0));
+    set({ playbackProgress: clamped });
+  },
+
+  requestTogglePlay: () => {
+    set((s) => ({ togglePlayNonce: s.togglePlayNonce + 1 }));
   },
 
   nextTrack: async () => {

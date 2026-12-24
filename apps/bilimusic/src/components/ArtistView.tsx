@@ -371,7 +371,11 @@ export function ArtistView({ mid, initialName, onBack }: ArtistViewProps) {
                     <IconButton
                       size="sm"
                       active={favoritedBvids.has(item.bvid)}
-                      className="md:hidden"
+                      className={
+                        favoritedBvids.has(item.bvid)
+                          ? 'opacity-100'
+                          : 'md:opacity-0 md:group-hover:opacity-100 transition-opacity'
+                      }
                       aria-label={favoritedBvids.has(item.bvid) ? '已收藏到歌单' : '收藏到歌单'}
                       onClick={(e) => {
                         e.stopPropagation();
