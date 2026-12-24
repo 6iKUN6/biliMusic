@@ -2,6 +2,18 @@
 
 All notable changes to **BiliMusic** will be documented in this file.
 
+## [0.2.1] - 2026-12-24
+
+### Added
+- **Personalized Non-Repeating Home Recommendations**: Replaced static music ranking slices with randomized `archive/related` recommendations seeded from recent play history/playlists (for logged-in & active users) mixed with randomized music sub-region dynamic feeds (`dynamic/region`) and daily deduplication so every refresh and new day stays fresh.
+- **Artist Page Pagination & Keyword Search**: Added `keyword` filtering and "Load More" pagination to artist video lists (`x/space/wbi/arc/search`).
+- **Redesigned Mobile Header & Single-Layer Circular Vinyl TabBar**: Moved user avatar to top-left and Settings button to top-right; replaced the stacked mobile mini player bar with an embedded center spinning vinyl disc (`MobileDiscDock`) featuring a live SVG progress ring (tap to expand, swipe left/right to skip, long-press to play/pause).
+- **Mobile Player Swipe Gestures & Related Drawer**: Added left/right swipe on the vinyl/cover area to switch tracks, and moved mobile related recommendations into an on-demand swipe-up / tap `<Sheet>` drawer for a clean single-screen player layout.
+- **In-App Volume Popover & Desktop Polish**: Added an interactive volume slider popover on the fullscreen player, hover/active favorite heart buttons on desktop track lists, and desktop keyboard shortcuts (`Space` to play/pause, `Alt+Left/Right` to skip).
+
+### Fixed
+- **Compact Quality Badge & Loop Button Focus**: Shortened audio quality badges (`192K`, `132K`, `64K`, `Hi-Res`, `杜比`) with `whitespace-nowrap` to prevent narrow-screen overflow, and cleared sticky focus/active highlight on the play-mode cycle button.
+
 ## [0.2.0] - 2026-12-22
 
 ### Added
