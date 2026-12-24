@@ -239,6 +239,37 @@ export function App() {
   const [dailyTracks, setDailyTracks] = useState<Track[]>([]);
   const [dailyPage, setDailyPage] = useState(1);
   const [loadingDaily, setLoadingDaily] = useState(false);
+  const seenDailyBvidsRef = useRef<Set<string>>(new Set());
+  const refreshedForUserRef = useRef<number | null>(null);
+
+  const readTodaySeenBvids = (): string[] => {
+    const todayKey = `bilimusic_daily_seen_${new Date().toISOString().slice(0, 10)}`;
+    try {
+      const raw = window.localStorage.getItem(todayKey);
+      const parsed = raw ? (JSON.parse(raw) as unknown) : [];
+      if (Array.isArray(parsed)) {
+        for (const id of parsed) {
+          if (typeof id === 'string') seenDailyBvidsRef.current.add(id);
+        }
+      }
+    } catch {
+      // ignore storage errors
+    }
+    return Array.from(seenDailyBvidsRef.current).slice(-80);
+  };
+
+  const recordTodaySeenBvids = (tracks: Track[]) => {
+    for (const t of tracks) {
+      seenDailyBvidsRef.current.add(t.bvid);
+    }
+    const recent = Array.from(seenDailyBvidsRef.current).slice(-80);
+    const todayKey = `bilimusic_daily_seen_${new Date().toISOString().slice(0, 10)}`;
+    try {
+      window.localStorage.setItem(todayKey, JSON.stringify(recent));
+    } catch {
+      // ignore
+    }
+  };
 
   // Import (BV / URL) view
   const [parsedVideo, setParsedVideo] = useState<VideoInfo | null>(null);
@@ -257,9 +288,11 @@ export function App() {
   const loadDailyRecommendations = async (page = 1) => {
     setLoadingDaily(true);
     try {
-      const items = await biliApi.getDailyRecommendations(page);
+      const excludeBvids = readTodaySeenBvids();
+      const items = await biliApi.getDailyRecommendations(page, excludeBvids);
       setDailyTracks(items);
       setDailyPage(page);
+      recordTodaySeenBvids(items);
     } catch {
       // Keep existing tracks on transient failure
     } finally {
@@ -269,7 +302,17 @@ export function App() {
 
   useEffect(() => {
     void loadDailyRecommendations(1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // Once user logs in, refresh recommendations with personalized taste
+  useEffect(() => {
+    if (user && refreshedForUserRef.current !== user.mid) {
+      refreshedForUserRef.current = user.mid;
+      void loadDailyRecommendations(1);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [user?.mid]);
 
   // Auto-backfill missing avatars for already-saved favorite artists when viewing the artists list
   useEffect(() => {
@@ -1152,10 +1195,12 @@ export function App() {
 
                       <div className="min-w-0 flex-1">
                         <h2 className="text-base sm:text-lg font-bold text-[var(--bm-text-primary)]">
-                          每日音乐推荐
+                          {user ? '为你推荐' : '每日音乐推荐'}
                         </h2>
                         <p className="mt-0.5 text-xs text-[var(--bm-text-muted)]">
-                          精选 B站音乐区热门作品 · 点击即听
+                          {user
+                            ? '根据你最近常听与收藏偏好生成 · 每次刷新不重样'
+                            : '精选 B站多分区新鲜音乐 · 每次刷新不重样'}
                         </p>
                         <div className="mt-3 flex items-center gap-2">
                           <Button

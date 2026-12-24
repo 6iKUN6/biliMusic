@@ -972,6 +972,164 @@ impl BiliClient {
 
     /// Fetch daily music recommendations from Bilibili Music category ranking (rid=3, up to 100 tracks)
     /// and paginate into batches of 20 so "换一批" always returns a fresh slice.
+    /// Fetch fresh tracks from a specific Bilibili music sub-region dynamic feed.
+    pub async fn get_region_dynamic(
+        &self,
+        rid: u32,
+        pn: u32,
+        ps: u32,
+    ) -> Result<Vec<TrackRecord>> {
+        let _ = self.ensure_guest_cookies().await;
+        let url = format!(
+            "https://api.bilibili.com/x/web-interface/dynamic/region?rid={rid}&pn={}&ps={}",
+            pn.max(1),
+            ps.clamp(5, 50)
+        );
+        let resp = self.get_json(&url).await?;
+        let mut tracks = Vec::new();
+        if let Some(arr) = resp
+            .get("data")
+            .and_then(|d| d.get("archives"))
+            .and_then(|v| v.as_array())
+        {
+            for item in arr {
+                if let Some(t) = parse_archive_track(item) {
+                    tracks.push(t);
+                }
+            }
+        }
+        Ok(tracks)
+    }
+
+    /// Personalized, non-repeating home recommendations.
+    /// - When logged in (or when local play history / playlists exist), prioritizes
+    ///   Bilibili's `archive/related` algorithm seeded from random recent tracks,
+    ///   mixed with fresh music sub-region dynamics for discovery.
+    /// - Filters out `exclude_bvids` and shuffles with fresh per-call entropy so
+    ///   every refresh and every new day produces a fresh list.
+    pub async fn get_personalized_recommendations(
+        &self,
+        seed_bvids: &[String],
+        fav_mids: &[u64],
+        fav_authors: &[String],
+        exclude_bvids: &[String],
+        is_logged_in: bool,
+    ) -> Result<Vec<TrackRecord>> {
+        use std::collections::HashSet;
+
+        let entropy = uuid::Uuid::new_v4().as_u128();
+        let mut rng_state = (entropy as u64) ^ ((entropy >> 64) as u64) ^ 0x9e37_79b9_7f4a_7c15;
+        let mut next_u64 = || -> u64 {
+            rng_state ^= rng_state << 13;
+            rng_state ^= rng_state >> 7;
+            rng_state ^= rng_state << 17;
+            rng_state
+        };
+
+        // Music sub-regions: 原创(28), 翻唱(31), VOCALOID(30), 演奏(59), MV(193), 音乐现场(29), 音乐综合(130)
+        let mut region_pool: Vec<u32> = vec![28, 31, 30, 59, 193, 29, 130];
+        for i in (1..region_pool.len()).rev() {
+            let j = (next_u64() as usize) % (i + 1);
+            region_pool.swap(i, j);
+        }
+
+        let mut seeds: Vec<String> = seed_bvids.to_vec();
+        for i in (1..seeds.len()).rev() {
+            let j = (next_u64() as usize) % (i + 1);
+            seeds.swap(i, j);
+        }
+
+        let max_seeds = if is_logged_in { 3 } else { 2 };
+        let chosen_seeds: Vec<String> = seeds.into_iter().take(max_seeds).collect();
+
+        let mut candidates: Vec<TrackRecord> = Vec::new();
+
+        // 1. Personalized related recommendations from recent listening / playlists
+        for bvid in &chosen_seeds {
+            if let Ok(rel) = self.get_related_tracks(bvid).await {
+                candidates.extend(rel);
+            }
+        }
+
+        // 2. Fresh music sub-region dynamic feeds (randomized sub-region & page)
+        let region_count = if chosen_seeds.is_empty() { 2 } else { 1 };
+        for rid in region_pool.into_iter().take(region_count) {
+            let random_pn = ((next_u64() % 8) + 1) as u32;
+            if let Ok(mut dyn_tracks) = self.get_region_dynamic(rid, random_pn, 20).await {
+                // Keep reasonable music-length tracks (45s..=25m)
+                dyn_tracks.retain(|t| t.duration == 0 || (45..=1500).contains(&t.duration));
+                candidates.extend(dyn_tracks);
+            }
+        }
+
+        // 3. Fallback to music ranking only if still sparse
+        if candidates.len() < 16 {
+            if let Ok(rank_tracks) = self
+                .get_daily_recommendations(((next_u64() % 5) + 1) as u32)
+                .await
+            {
+                candidates.extend(rank_tracks);
+            }
+        }
+
+        let excluded: HashSet<&str> = exclude_bvids.iter().map(|s| s.as_str()).collect();
+        let seed_set: HashSet<&str> = chosen_seeds.iter().map(|s| s.as_str()).collect();
+        let fav_mid_set: HashSet<u64> = fav_mids.iter().copied().collect();
+        let fav_author_set: HashSet<String> =
+            fav_authors.iter().map(|s| s.to_lowercase()).collect();
+
+        let mut seen: HashSet<String> = HashSet::new();
+        let mut preferred: Vec<TrackRecord> = Vec::new();
+        let mut fresh: Vec<TrackRecord> = Vec::new();
+        let mut fallback: Vec<TrackRecord> = Vec::new();
+
+        for track in candidates {
+            if !seen.insert(track.bvid.clone()) {
+                continue;
+            }
+            if seed_set.contains(track.bvid.as_str()) {
+                continue;
+            }
+            if excluded.contains(track.bvid.as_str()) {
+                fallback.push(track);
+                continue;
+            }
+            let is_fav_artist = track
+                .author_mid
+                .map(|m| fav_mid_set.contains(&m))
+                .unwrap_or(false)
+                || fav_author_set.contains(&track.author.to_lowercase());
+            if is_fav_artist {
+                preferred.push(track);
+            } else {
+                fresh.push(track);
+            }
+        }
+
+        // Shuffle each bucket so every refresh yields a genuinely new order & selection
+        for bucket in [&mut preferred, &mut fresh, &mut fallback] {
+            for i in (1..bucket.len()).rev() {
+                let j = (next_u64() as usize) % (i + 1);
+                bucket.swap(i, j);
+            }
+        }
+
+        const RESULT_SIZE: usize = 20;
+        let mut result = Vec::with_capacity(RESULT_SIZE);
+        for track in preferred
+            .into_iter()
+            .chain(fresh.into_iter())
+            .chain(fallback.into_iter())
+        {
+            if result.len() >= RESULT_SIZE {
+                break;
+            }
+            result.push(track);
+        }
+
+        Ok(result)
+    }
+
     pub async fn get_daily_recommendations(&self, page: u32) -> Result<Vec<TrackRecord>> {
         let _ = self.ensure_guest_cookies().await;
         let (img_key, sub_key) = self.get_wbi_keys().await?;
@@ -1097,37 +1255,42 @@ impl BiliClient {
     }
 
     /// Fetch an UP's published videos via WBI space archive search API.
-    pub async fn get_artist_videos(&self, mid: u64, page: u32) -> Result<Vec<SearchResultItem>> {
+    pub async fn get_artist_videos(
+        &self,
+        mid: u64,
+        page: u32,
+        keyword: Option<&str>,
+    ) -> Result<Vec<SearchResultItem>> {
         let _ = self.ensure_guest_cookies().await;
         let (img_key, sub_key) = self.get_wbi_keys().await?;
 
-        let query = wbi::sign_params(
-            &[
-                ("mid", mid.to_string()),
-                ("ps", "30".to_string()),
-                ("pn", page.max(1).to_string()),
-                ("order", "pubdate".to_string()),
-                ("platform", "web".to_string()),
-                ("web_location", "1550101".to_string()),
-                ("dm_img_list", "[]".to_string()),
-                (
-                    "dm_img_str",
-                    "V2ViR0wgMS4wIChPcGVuR0wgRVMgMi4wIENocm9taXVtKQ".to_string(),
-                ),
-                (
-                    "dm_cover_img_str",
-                    "QU5HTEUgKEFwcGxlLCBBTkdMRSBNZXRhbCBSZW5kZXJlcjogQXBwbGUgTTEsIFVuc3BlY2lmaWVkIFZlcnNpb24pR29vZ2xlIEluYy4gKEFwcGxlKQ"
-                        .to_string(),
-                ),
-                (
-                    "dm_img_inter",
-                    r#"{"ds":[],"wh":[0,0,0],"of":[0,0,0]}"#.to_string(),
-                ),
-            ],
-            &img_key,
-            &sub_key,
-            None,
-        );
+        let mut params = vec![
+            ("mid", mid.to_string()),
+            ("ps", "30".to_string()),
+            ("pn", page.max(1).to_string()),
+            ("order", "pubdate".to_string()),
+            ("platform", "web".to_string()),
+            ("web_location", "1550101".to_string()),
+            ("dm_img_list", "[]".to_string()),
+            (
+                "dm_img_str",
+                "V2ViR0wgMS4wIChPcGVuR0wgRVMgMi4wIENocm9taXVtKQ".to_string(),
+            ),
+            (
+                "dm_cover_img_str",
+                "QU5HTEUgKEFwcGxlLCBBTkdMRSBNZXRhbCBSZW5kZXJlcjogQXBwbGUgTTEsIFVuc3BlY2lmaWVkIFZlcnNpb24pR29vZ2xlIEluYy4gKEFwcGxlKQ"
+                    .to_string(),
+            ),
+            (
+                "dm_img_inter",
+                r#"{"ds":[],"wh":[0,0,0],"of":[0,0,0]}"#.to_string(),
+            ),
+        ];
+        if let Some(kw) = keyword.map(str::trim).filter(|s| !s.is_empty()) {
+            params.push(("keyword", kw.to_string()));
+        }
+
+        let query = wbi::sign_params(&params, &img_key, &sub_key, None);
 
         let url = format!("https://api.bilibili.com/x/space/wbi/arc/search?{query}");
         let space_referer = format!("https://space.bilibili.com/{mid}/video");

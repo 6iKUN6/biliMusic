@@ -57,11 +57,11 @@ export const biliApi = {
   reportPlayHistory: (aid: number, cid: number, playedTime = 0) =>
     invoke<void>('report_play_history', { aid, cid, playedTime }),
   getRelatedTracks: (bvid: string) => invoke<Track[]>('get_related_tracks', { bvid }),
-  getDailyRecommendations: (page = 1) =>
-    invoke<Track[]>('get_daily_recommendations', { page }),
+  getDailyRecommendations: (page = 1, excludeBvids: string[] = []) =>
+    invoke<Track[]>('get_daily_recommendations', { page, excludeBvids }),
   getArtistInfo: (mid: number) => invoke<Artist>('get_artist_info', { mid }),
-  getArtistVideos: (mid: number, page = 1) =>
-    invoke<SearchResultItem[]>('get_artist_videos', { mid, page }),
+  getArtistVideos: (mid: number, page = 1, keyword?: string) =>
+    invoke<SearchResultItem[]>('get_artist_videos', { mid, page, keyword: keyword || null }),
   getSkipSegments: (bvid: string, cid: number) =>
     invoke<SkipSegment[]>('get_skip_segments', { bvid, cid }),
   getDanmaku: (cid: number) => invoke<DanmakuItem[]>('get_danmaku', { cid }),

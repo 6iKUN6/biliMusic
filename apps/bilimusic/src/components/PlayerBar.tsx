@@ -48,6 +48,16 @@ import { usePlayerStore } from '../store/playerStore';
 import { DanmakuOverlay } from './DanmakuOverlay';
 import { LyricsView } from './LyricsView';
 
+function compactQualityLabel(label: string): string {
+  const trimmed = label.trim();
+  if (!trimmed) return '';
+  if (trimmed.startsWith('Hi-Res')) return 'Hi-Res';
+  if (trimmed.startsWith('杜比')) return '杜比';
+  const match = trimmed.match(/^(\d+K)/i);
+  if (match) return match[1].toUpperCase();
+  return trimmed.split(/\s+/)[0] || trimmed;
+}
+
 function categoryLabel(category: string): string {
   switch (category) {
     case 'intro':
@@ -129,6 +139,8 @@ export function PlayerBar({
   const [duration, setDuration] = useState(0);
   const [seekingTime, setSeekingTime] = useState<number | null>(null);
   const [muted, setMuted] = useState(false);
+  const [volumePopoverOpen, setVolumePopoverOpen] = useState(false);
+  const volumePopoverRef = useRef<HTMLDivElement>(null);
   const [skipNotice, setSkipNotice] = useState<string | null>(null);
   const [swipeY, setSwipeY] = useState(0);
   const [swipeX, setSwipeX] = useState(0);
@@ -330,6 +342,22 @@ export function PlayerBar({
       void nextTrack();
     });
   }, [currentTrack, nextTrack, prevTrack]);
+
+  // Close volume popover when clicking outside or collapsing fullscreen player
+  useEffect(() => {
+    if (!expanded) {
+      setVolumePopoverOpen(false);
+      return;
+    }
+    if (!volumePopoverOpen) return;
+    const handleOutside = (e: PointerEvent) => {
+      if (volumePopoverRef.current && !volumePopoverRef.current.contains(e.target as Node)) {
+        setVolumePopoverOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', handleOutside);
+    return () => window.removeEventListener('pointerdown', handleOutside);
+  }, [expanded, volumePopoverOpen]);
 
   // Sync playback rate to HTMLAudioElement
   useEffect(() => {
@@ -832,7 +860,11 @@ export function PlayerBar({
               <ChevronDown className="h-5 w-5" />
             </IconButton>
             <div className="flex min-w-0 flex-1 items-center justify-center gap-1.5 overflow-hidden">
-              {qualityLabel && <Badge className="truncate">{qualityLabel}</Badge>}
+              {qualityLabel && (
+                <Badge className="shrink-0 whitespace-nowrap">
+                  {compactQualityLabel(qualityLabel)}
+                </Badge>
+              )}
               {autoSkipIntroOutro && skipSegments.length > 0 && (
                 <Badge variant="neutral" className="hidden sm:inline-flex shrink-0">
                   已识别 {skipSegments.length} 段片头/片尾
@@ -1043,7 +1075,23 @@ export function PlayerBar({
 
               {/* Large Transport Controls */}
               <div className="mt-5 flex items-center justify-center gap-5">
-                <IconButton size="md" onClick={togglePlayMode} active={playMode !== 'list'}>
+                <IconButton
+                  size="md"
+                  aria-label="切换播放循环模式"
+                  onClick={(e) => {
+                    e.currentTarget.blur();
+                    const nextMode =
+                      playMode === 'list' ? 'single' : playMode === 'single' ? 'shuffle' : 'list';
+                    togglePlayMode();
+                    setSkipNotice(
+                      nextMode === 'single'
+                        ? '单曲循环'
+                        : nextMode === 'shuffle'
+                          ? '随机播放'
+                          : '列表循环',
+                    );
+                  }}
+                >
                   {playMode === 'single' ? (
                     <Repeat1 className="h-5 w-5" />
                   ) : playMode === 'shuffle' ? (
@@ -1085,13 +1133,58 @@ export function PlayerBar({
                   <SkipForward className="h-5 w-5 fill-current" />
                 </IconButton>
 
-                <IconButton size="md" onClick={() => setMuted((m) => !m)}>
-                  {muted || volume === 0 ? (
-                    <VolumeX className="h-5 w-5" />
-                  ) : (
-                    <Volume2 className="h-5 w-5" />
+                <div ref={volumePopoverRef} className="relative">
+                  <IconButton
+                    size="md"
+                    aria-label="调节音量"
+                    onClick={(e) => {
+                      e.currentTarget.blur();
+                      setVolumePopoverOpen((prev) => !prev);
+                    }}
+                  >
+                    {muted || volume === 0 ? (
+                      <VolumeX className="h-5 w-5" />
+                    ) : (
+                      <Volume2 className="h-5 w-5" />
+                    )}
+                  </IconButton>
+
+                  {volumePopoverOpen && (
+                    <div className="absolute bottom-12 right-0 z-40 flex w-48 items-center gap-2.5 rounded-2xl border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/95 px-3 py-2.5 shadow-[var(--bm-shadow-float)] backdrop-blur-xl">
+                      <button
+                        type="button"
+                        aria-label={muted || volume === 0 ? '取消静音' : '静音'}
+                        onClick={() => setMuted((m) => !m)}
+                        className="shrink-0 text-[var(--bm-text-secondary)] hover:text-[var(--bm-brand)] cursor-pointer"
+                      >
+                        {muted || volume === 0 ? (
+                          <VolumeX className="h-4 w-4" />
+                        ) : (
+                          <Volume2 className="h-4 w-4" />
+                        )}
+                      </button>
+                      <div className="flex-1">
+                        <Slider
+                          value={Math.round((muted ? 0 : volume) * 100)}
+                          max={100}
+                          onChange={(val) => {
+                            const nextVol = Math.min(1, Math.max(0, val / 100));
+                            if (muted && nextVol > 0) setMuted(false);
+                            setVolume(nextVol);
+                          }}
+                          onCommit={(val) => {
+                            const nextVol = Math.min(1, Math.max(0, val / 100));
+                            if (muted && nextVol > 0) setMuted(false);
+                            setVolume(nextVol);
+                          }}
+                        />
+                      </div>
+                      <span className="w-8 shrink-0 text-right text-[11px] font-medium tabular-nums text-[var(--bm-text-muted)]">
+                        {Math.round((muted ? 0 : volume) * 100)}%
+                      </span>
+                    </div>
                   )}
-                </IconButton>
+                </div>
               </div>
 
               <Modal

@@ -202,11 +202,49 @@ async fn get_related_tracks(
 #[tauri::command]
 async fn get_daily_recommendations(
     page: Option<u32>,
+    exclude_bvids: Option<Vec<String>>,
     state: State<'_, AppState>,
 ) -> Result<Vec<TrackRecord>, String> {
+    let _ = page;
+    let is_logged_in = std::fs::read_to_string(&state.cookie_path)
+        .map(|s| s.contains("SESSDATA="))
+        .unwrap_or(false);
+
+    let history = state.db.list_play_history(40).unwrap_or_default();
+    let playlists = state.db.list_playlists().unwrap_or_default();
+    let fav_artists = state.db.list_favorite_artists().unwrap_or_default();
+
+    let mut seed_bvids: Vec<String> = Vec::new();
+    let mut seed_seen = std::collections::HashSet::new();
+    for item in history.iter().take(24) {
+        if seed_seen.insert(item.track.bvid.clone()) {
+            seed_bvids.push(item.track.bvid.clone());
+        }
+    }
+    for pl in &playlists {
+        for t in pl.tracks.iter().rev().take(12) {
+            if seed_seen.insert(t.bvid.clone()) {
+                seed_bvids.push(t.bvid.clone());
+            }
+        }
+    }
+
+    let fav_mids: Vec<u64> = fav_artists.iter().map(|a| a.mid).collect();
+    let mut fav_authors: Vec<String> = fav_artists.iter().map(|a| a.name.clone()).collect();
+    for item in history.iter().take(15) {
+        fav_authors.push(item.track.author.clone());
+    }
+
+    let excludes = exclude_bvids.unwrap_or_default();
     state
         .bili
-        .get_daily_recommendations(page.unwrap_or(1))
+        .get_personalized_recommendations(
+            &seed_bvids,
+            &fav_mids,
+            &fav_authors,
+            &excludes,
+            is_logged_in,
+        )
         .await
         .map_err(|e| e.to_string())
 }
@@ -224,11 +262,12 @@ async fn get_artist_info(mid: u64, state: State<'_, AppState>) -> Result<ArtistR
 async fn get_artist_videos(
     mid: u64,
     page: Option<u32>,
+    keyword: Option<String>,
     state: State<'_, AppState>,
 ) -> Result<Vec<SearchResultItem>, String> {
     state
         .bili
-        .get_artist_videos(mid, page.unwrap_or(1))
+        .get_artist_videos(mid, page.unwrap_or(1), keyword.as_deref())
         .await
         .map_err(|e| e.to_string())
 }
