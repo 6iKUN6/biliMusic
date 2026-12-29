@@ -113,6 +113,7 @@ export function App() {
   const [versionInfo, setVersionInfo] = useState<AppVersionInfo | null>(null);
   const [availableUpdate, setAvailableUpdate] = useState<UpdateCheckResult | null>(null);
   const [updateModalOpen, setUpdateModalOpen] = useState(false);
+  const [readyHotUpdateVersion, setReadyHotUpdateVersion] = useState<string | null>(null);
   const [miniMode, setMiniMode] = useState(false);
 
   useEffect(() => {
@@ -157,9 +158,29 @@ export function App() {
         biliApi.checkForUpdate(),
         biliApi.getSetting('ignored_update_version').catch(() => null),
       ])
-        .then(([res, ignoredVersion]) => {
+        .then(async ([res, ignoredVersion]) => {
           setAvailableUpdate(res);
-          if (res.hasUpdate && ignoredVersion !== res.latestVersion) {
+          if (!res.hasUpdate) return;
+
+          // Pure frontend hot-update: download & install silently in background (no blocking modal)
+          if (res.updateKind === 'web' && res.webBundleUrl && res.webBundleSha256) {
+            try {
+              await biliApi.installWebUpdate({
+                url: res.webBundleUrl,
+                sha256: res.webBundleSha256,
+                version: res.latestVersion,
+                minNativeVersion: res.minNativeVersion ?? res.nativeVersion,
+              });
+              setReadyHotUpdateVersion(res.latestVersion);
+              void fetchVersion();
+            } catch {
+              // Silent retry on next launch if transient network error occurs
+            }
+            return;
+          }
+
+          // Native installer upgrade still prompts via UpdateModal unless skipped
+          if (ignoredVersion !== res.latestVersion) {
             setUpdateModalOpen(true);
           }
         })
@@ -2086,6 +2107,32 @@ export function App() {
 
           {/* Independent Floating Vinyl Disc Island */}
           <MobileDiscDock onHint={showToast} />
+        </div>
+      )}
+
+      {/* Silent Hot-Update Ready Banner (non-blocking; applies automatically on next launch) */}
+      {readyHotUpdateVersion && !toastMessage && (
+        <div className="pointer-events-none fixed inset-x-0 bottom-[calc(94px+env(safe-area-inset-bottom,0px))] md:bottom-24 z-50 flex justify-center px-4">
+          <div className="pointer-events-auto flex items-center gap-2.5 rounded-full border border-[var(--bm-brand)]/35 bg-[var(--bm-bg-elevated)]/95 pl-3.5 pr-2 py-1.5 text-xs font-medium text-[var(--bm-text-primary)] shadow-[var(--bm-shadow-float)] backdrop-blur-xl">
+            <span className="truncate">
+              新版 v{readyHotUpdateVersion} 已就绪，下次启动生效
+            </span>
+            <button
+              type="button"
+              onClick={() => void biliApi.applyWebUpdate().catch(() => {})}
+              className="shrink-0 rounded-full bg-[var(--bm-brand)] px-2.5 py-1 text-[11px] font-semibold text-white cursor-pointer active:scale-95"
+            >
+              立即刷新
+            </button>
+            <button
+              type="button"
+              aria-label="关闭提示"
+              onClick={() => setReadyHotUpdateVersion(null)}
+              className="shrink-0 rounded-full p-1 text-[var(--bm-text-muted)] hover:text-[var(--bm-text-primary)] cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
