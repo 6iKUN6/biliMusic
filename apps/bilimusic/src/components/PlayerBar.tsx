@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type TouchEvent } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import {
   ChevronDown,
-  ChevronUp,
+  ChevronLeft,
   Disc3,
   ExternalLink,
   Gauge,
@@ -148,98 +148,37 @@ export function PlayerBar({
   const [skipNotice, setSkipNotice] = useState<string | null>(null);
   const [swipeY, setSwipeY] = useState(0);
   const [swipeX, setSwipeX] = useState(0);
-  const [swipingDown, setSwipingDown] = useState(false);
-  const [coverSwipeX, setCoverSwipeX] = useState(0);
-  const [coverSwiping, setCoverSwiping] = useState(false);
+  const [swipingTrackY, setSwipingTrackY] = useState(false);
+  const [swipingDismissX, setSwipingDismissX] = useState(false);
+  const [trackAnimDir, setTrackAnimDir] = useState<'none' | 'up' | 'down'>('none');
+  const [playerMounted, setPlayerMounted] = useState(false);
+  const [playerClosing, setPlayerClosing] = useState(false);
   const [relatedSheetOpen, setRelatedSheetOpen] = useState(false);
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
   const lastPersistTimeRef = useRef<number>(0);
   const lastProgressSyncRef = useRef<number>(0);
   const expandedBodyRef = useRef<HTMLDivElement>(null);
-  const coverTouchRef = useRef<{
-    startX: number;
-    startY: number;
-    startTime: number;
-    axis: 'none' | 'x' | 'y';
-  } | null>(null);
   const swipeTouchRef = useRef<{
     startX: number;
     startY: number;
     startTime: number;
-    canPullDown: boolean;
     canEdgeSwipe: boolean;
-    canSwipeUp: boolean;
-    axis: 'none' | 'y' | 'up' | 'x' | 'other';
+    canTrackSwipeY: boolean;
+    axis: 'none' | 'y' | 'x' | 'other';
   } | null>(null);
-
-  const handleCoverTouchStart = (e: TouchEvent<HTMLDivElement>) => {
-    const t = e.touches[0];
-    // Leave left 44px edge for edge-swipe-to-dismiss
-    if (!t || t.clientX <= 44 || queue.length <= 1) {
-      coverTouchRef.current = null;
-      return;
-    }
-    coverTouchRef.current = {
-      startX: t.clientX,
-      startY: t.clientY,
-      startTime: performance.now(),
-      axis: 'none',
-    };
-  };
-
-  const handleCoverTouchMove = (e: TouchEvent<HTMLDivElement>) => {
-    const st = coverTouchRef.current;
-    const t = e.touches[0];
-    if (!st || !t) return;
-    const dx = t.clientX - st.startX;
-    const dy = t.clientY - st.startY;
-    if (st.axis === 'none') {
-      if (Math.abs(dx) > 12 && Math.abs(dx) > Math.abs(dy) * 1.2) {
-        st.axis = 'x';
-        setCoverSwiping(true);
-        e.stopPropagation();
-      } else if (Math.abs(dy) > 12) {
-        st.axis = 'y';
-        return;
-      } else {
-        return;
-      }
-    }
-    if (st.axis === 'x') {
-      e.stopPropagation();
-      setCoverSwipeX(Math.max(-130, Math.min(130, dx * 0.65)));
-    }
-  };
-
-  const handleCoverTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
-    const st = coverTouchRef.current;
-    coverTouchRef.current = null;
-    if (!st || st.axis !== 'x') {
-      setCoverSwiping(false);
-      setCoverSwipeX(0);
-      return;
-    }
-    e.stopPropagation();
-    const elapsed = Math.max(1, performance.now() - st.startTime);
-    const dist = coverSwipeX;
-    const velocity = Math.abs(dist) / elapsed;
-    setCoverSwiping(false);
-    setCoverSwipeX(0);
-    if (dist <= -52 || (dist < -24 && velocity > 0.38)) {
-      void nextTrack();
-    } else if (dist >= 52 || (dist > 24 && velocity > 0.38)) {
-      void prevTrack();
-    }
-  };
 
   const handlePlayerTouchStart = (e: TouchEvent<HTMLDivElement>) => {
     const t = e.touches[0];
     if (!t) return;
-    const scrollTop = expandedBodyRef.current?.scrollTop ?? 0;
-    const canPullDown = scrollTop <= 4;
+    // Ignore touch starting directly on range slider thumb/track so seeking never conflicts
+    const target = e.target as HTMLElement | null;
+    if (target?.closest('[role="slider"]')) {
+      swipeTouchRef.current = null;
+      return;
+    }
     const canEdgeSwipe = t.clientX <= 52;
-    const canSwipeUp = !showLyrics;
-    if (!canPullDown && !canEdgeSwipe && !canSwipeUp) {
+    const canTrackSwipeY = !showLyrics && queue.length > 0;
+    if (!canEdgeSwipe && !canTrackSwipeY) {
       swipeTouchRef.current = null;
       return;
     }
@@ -247,9 +186,8 @@ export function PlayerBar({
       startX: t.clientX,
       startY: t.clientY,
       startTime: performance.now(),
-      canPullDown,
       canEdgeSwipe,
-      canSwipeUp,
+      canTrackSwipeY,
       axis: 'none',
     };
   };
@@ -263,61 +201,67 @@ export function PlayerBar({
     if (st.axis === 'none') {
       if (st.canEdgeSwipe && dx > 12 && dx > Math.abs(dy) * 1.2) {
         st.axis = 'x';
-        setSwipingDown(true);
-      } else if (st.canPullDown && dy > 12 && dy > Math.abs(dx) * 1.25) {
+        setSwipingDismissX(true);
+      } else if (st.canTrackSwipeY && Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.25) {
         st.axis = 'y';
-        setSwipingDown(true);
-      } else if (st.canSwipeUp && dy < -18 && Math.abs(dy) > Math.abs(dx) * 1.35) {
-        st.axis = 'up';
-      } else if (Math.abs(dx) > 12 || Math.abs(dy) > 12) {
+        setSwipingTrackY(true);
+      } else if (Math.abs(dx) > 14 || Math.abs(dy) > 14) {
         st.axis = 'other';
         return;
       } else {
         return;
       }
     }
-    if (st.axis === 'y') {
-      setSwipeY(Math.max(0, dy));
-    } else if (st.axis === 'x') {
+    if (st.axis === 'x') {
       setSwipeX(Math.max(0, dx));
+    } else if (st.axis === 'y') {
+      setSwipeY(Math.max(-160, Math.min(160, dy * 0.65)));
     }
   };
 
-  const handlePlayerTouchEnd = (e: TouchEvent<HTMLDivElement>) => {
+  const handlePlayerTouchEnd = () => {
     const st = swipeTouchRef.current;
     swipeTouchRef.current = null;
     if (!st) {
-      setSwipingDown(false);
-      setSwipeY(0);
+      setSwipingDismissX(false);
+      setSwipingTrackY(false);
       setSwipeX(0);
-      return;
-    }
-    if (st.axis === 'up') {
-      const endY = e.changedTouches[0]?.clientY ?? st.startY;
-      const upDist = st.startY - endY;
-      if (upDist > 58) {
-        setRelatedSheetOpen(true);
-      }
-      return;
-    }
-    if (st.axis !== 'y' && st.axis !== 'x') {
-      setSwipingDown(false);
       setSwipeY(0);
-      setSwipeX(0);
       return;
     }
     const elapsed = Math.max(1, performance.now() - st.startTime);
-    const dist = st.axis === 'x' ? swipeX : swipeY;
-    const velocity = dist / elapsed;
-    setSwipingDown(false);
-    setSwipeY(0);
-    setSwipeX(0);
-    if (
-      (st.axis === 'x' && (dist > 80 || velocity > 0.45)) ||
-      (st.axis === 'y' && (dist > 105 || velocity > 0.5))
-    ) {
-      setExpanded(false);
+
+    if (st.axis === 'x') {
+      const dist = swipeX;
+      const velocity = dist / elapsed;
+      setSwipingDismissX(false);
+      setSwipeX(0);
+      if (dist > 80 || velocity > 0.45) {
+        setExpanded(false);
+      }
+      return;
     }
+
+    if (st.axis === 'y') {
+      const dist = swipeY;
+      const velocity = Math.abs(dist) / elapsed;
+      setSwipingTrackY(false);
+      setSwipeY(0);
+      // Short-video style vertical swipe: swipe up -> next track, swipe down -> prev track
+      if (dist <= -58 || (dist < -26 && velocity > 0.38)) {
+        setTrackAnimDir('up');
+        void nextTrack();
+      } else if (dist >= 58 || (dist > 26 && velocity > 0.38)) {
+        setTrackAnimDir('down');
+        void prevTrack();
+      }
+      return;
+    }
+
+    setSwipingDismissX(false);
+    setSwipingTrackY(false);
+    setSwipeX(0);
+    setSwipeY(0);
   };
   const [artStyle, setArtStyle] = useState<'vinyl' | 'cover'>(() => {
     try {
@@ -435,6 +379,23 @@ export function PlayerBar({
       void nextTrack();
     });
   }, [currentTrack, nextTrack, prevTrack]);
+
+  // Smooth mount / unmount lifecycle for fullscreen player slide animation
+  useEffect(() => {
+    if (expanded && currentTrack) {
+      setPlayerClosing(false);
+      setPlayerMounted(true);
+      return;
+    }
+    if (playerMounted) {
+      setPlayerClosing(true);
+      const timer = window.setTimeout(() => {
+        setPlayerMounted(false);
+        setPlayerClosing(false);
+      }, 230);
+      return () => window.clearTimeout(timer);
+    }
+  }, [expanded, currentTrack, playerMounted]);
 
   // Close volume popover & related sheet when collapsing fullscreen player
   useEffect(() => {
@@ -942,28 +903,23 @@ export function PlayerBar({
       )}
 
       {/* Fullscreen Immersive Now-Playing View (Desktop & Mobile) */}
-      {expanded && currentTrack && (
+      {playerMounted && currentTrack && (
         <div
           onTouchStart={handlePlayerTouchStart}
           onTouchMove={handlePlayerTouchMove}
           onTouchEnd={handlePlayerTouchEnd}
           onTouchCancel={handlePlayerTouchEnd}
           style={{
-            transform:
-              swipeX > 0
-                ? `translate3d(${swipeX}px, 0, 0)`
-                : swipeY > 0
-                  ? `translate3d(0, ${swipeY}px, 0)`
-                  : undefined,
-            borderRadius:
-              swipeY > 0 || swipeX > 0
-                ? `${Math.min(28, Math.max(swipeY, swipeX) * 0.2)}px`
-                : undefined,
-            transition: swipingDown
+            transform: swipeX > 0 ? `translate3d(${swipeX}px, 0, 0)` : undefined,
+            borderRadius: swipeX > 0 ? `${Math.min(28, swipeX * 0.2)}px` : undefined,
+            transition: swipingDismissX
               ? 'none'
-              : 'transform 280ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 280ms ease',
+              : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), border-radius 260ms ease',
+            animation: swipingDismissX || swipeX > 0 ? 'none' : undefined,
           }}
-          className="fixed inset-0 z-40 flex flex-col overflow-hidden bg-[var(--bm-bg-app)]"
+          className={`fixed inset-0 z-40 flex flex-col overflow-hidden bg-[var(--bm-bg-app)] ${
+            playerClosing ? 'bm-player-exit pointer-events-none' : 'bm-player-enter'
+          }`}
         >
           {/* Soft ambient blurred cover backdrop */}
           {currentTrack.cover && (
@@ -1086,10 +1042,30 @@ export function PlayerBar({
           {/* Body */}
           <div
             ref={expandedBodyRef}
+            style={{
+              transform: swipeY !== 0 ? `translate3d(0, ${swipeY}px, 0)` : undefined,
+              opacity:
+                swipeY !== 0 ? Math.max(0.45, 1 - Math.abs(swipeY) / 260) : undefined,
+              transition: swipingTrackY
+                ? 'none'
+                : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
+            }}
             className="relative z-10 flex flex-1 min-h-0 flex-col md:flex-row items-center justify-center gap-6 md:gap-14 overflow-y-auto px-5 sm:px-6 pt-2 pb-[calc(24px+env(safe-area-inset-bottom,0px))]"
           >
             {/* Left / Top: Rotating Vinyl CD, Modern Cover, or Synced AI/CC Lyrics */}
-            <div className="flex w-full max-w-sm flex-col items-center">
+            <div
+              key={currentTrack.id}
+              onAnimationEnd={() => {
+                if (trackAnimDir !== 'none') setTrackAnimDir('none');
+              }}
+              className={`flex w-full max-w-sm flex-col items-center ${
+                trackAnimDir === 'up'
+                  ? 'bm-track-enter-up'
+                  : trackAnimDir === 'down'
+                    ? 'bm-track-enter-down'
+                    : ''
+              }`}
+            >
               {showLyrics ? (
                 <LyricsView
                   bvid={currentTrack.bvid}
@@ -1104,46 +1080,25 @@ export function PlayerBar({
                     }
                   }}
                 />
+              ) : artStyle === 'vinyl' ? (
+                <VinylDisc
+                  src={currentTrack.cover}
+                  alt={currentTrack.title}
+                  playing={isPlaying}
+                  onClick={handleTogglePlay}
+                />
               ) : (
                 <div
-                  onTouchStart={handleCoverTouchStart}
-                  onTouchMove={handleCoverTouchMove}
-                  onTouchEnd={handleCoverTouchEnd}
-                  onTouchCancel={handleCoverTouchEnd}
-                  style={{
-                    transform:
-                      coverSwipeX !== 0 ? `translate3d(${coverSwipeX}px, 0, 0)` : undefined,
-                    opacity:
-                      coverSwipeX !== 0
-                        ? Math.max(0.55, 1 - Math.abs(coverSwipeX) / 220)
-                        : undefined,
-                    transition: coverSwiping
-                      ? 'none'
-                      : 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1), opacity 240ms ease',
-                  }}
-                  className="flex items-center justify-center"
+                  onClick={handleTogglePlay}
+                  className="h-64 w-64 sm:h-72 sm:w-72 overflow-hidden rounded-3xl shadow-[var(--bm-shadow-md)] ring-1 ring-black/8 bg-[var(--bm-brand-soft)] cursor-pointer"
                 >
-                  {artStyle === 'vinyl' ? (
-                    <VinylDisc
+                  {currentTrack.cover && (
+                    <img
                       src={currentTrack.cover}
                       alt={currentTrack.title}
-                      playing={isPlaying}
-                      onClick={handleTogglePlay}
+                      referrerPolicy="no-referrer"
+                      className="h-full w-full object-cover"
                     />
-                  ) : (
-                    <div
-                      onClick={handleTogglePlay}
-                      className="h-64 w-64 sm:h-72 sm:w-72 overflow-hidden rounded-3xl shadow-[var(--bm-shadow-md)] ring-1 ring-black/8 bg-[var(--bm-brand-soft)] cursor-pointer"
-                    >
-                      {currentTrack.cover && (
-                        <img
-                          src={currentTrack.cover}
-                          alt={currentTrack.title}
-                          referrerPolicy="no-referrer"
-                          className="h-full w-full object-cover"
-                        />
-                      )}
-                    </div>
                   )}
                 </div>
               )}
@@ -1505,19 +1460,6 @@ export function PlayerBar({
                   </div>
                 </div>
               </Modal>
-
-              {/* Mobile Compact Related Recommendations Trigger (swipe up or tap to open Sheet) */}
-              <button
-                type="button"
-                onClick={() => setRelatedSheetOpen(true)}
-                className="mt-6 flex md:hidden items-center justify-center gap-1.5 rounded-full border border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/75 px-4 py-1.5 text-xs font-medium text-[var(--bm-text-secondary)] backdrop-blur-md transition-colors active:scale-95 cursor-pointer"
-              >
-                <Sparkles className="h-3.5 w-3.5 text-[var(--bm-brand)]" />
-                <span>
-                  相似推荐{recommended.length > 0 ? ` (${recommended.length})` : ''} · 上滑查看
-                </span>
-                <ChevronUp className="h-3.5 w-3.5 text-[var(--bm-text-muted)]" />
-              </button>
             </div>
 
             {/* Desktop Right Panel: Bilibili Related Recommendations */}
@@ -1578,6 +1520,16 @@ export function PlayerBar({
               </div>
             )}
           </div>
+          {/* Mobile Right-Middle Edge Arrow Trigger for Related Recommendations Drawer */}
+          <button
+            type="button"
+            onClick={() => setRelatedSheetOpen(true)}
+            aria-label="展开相似推荐列表"
+            className="fixed right-0 top-1/2 z-30 flex md:hidden h-14 w-7 -translate-y-1/2 items-center justify-center rounded-l-2xl border border-r-0 border-[var(--bm-border)] bg-[var(--bm-bg-elevated)]/80 text-[var(--bm-text-secondary)] shadow-[var(--bm-shadow-float)] backdrop-blur-xl transition-all hover:text-[var(--bm-brand)] active:scale-95 cursor-pointer"
+          >
+            <ChevronLeft className="h-4 w-4" strokeWidth={2.2} />
+          </button>
+
           {/* Mobile Related Recommendations Drawer */}
           <Sheet
             open={relatedSheetOpen}

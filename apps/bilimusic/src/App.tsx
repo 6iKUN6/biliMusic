@@ -1202,21 +1202,21 @@ export function App() {
                         <span className="text-[10px] font-semibold uppercase tracking-wider opacity-90">
                           {new Date().getMonth() + 1}月
                         </span>
-                        <span className="text-2xl font-bold leading-none tabular-nums">
+                        <span className="text-xl sm:text-2xl font-bold leading-none tabular-nums">
                           {new Date().getDate()}
                         </span>
                       </div>
 
                       <div className="min-w-0 flex-1">
-                        <h2 className="text-base sm:text-lg font-bold text-[var(--bm-text-primary)]">
+                        <h2 className="text-[15px] sm:text-lg font-bold text-[var(--bm-text-primary)]">
                           {user ? '为你推荐' : '每日音乐推荐'}
                         </h2>
-                        <p className="mt-0.5 text-xs text-[var(--bm-text-muted)]">
+                        <p className="mt-0.5 truncate text-[11px] sm:text-xs text-[var(--bm-text-muted)]">
                           {user
                             ? '根据你最近常听与收藏偏好生成 · 每次刷新不重样'
                             : '精选 B站多分区新鲜音乐 · 每次刷新不重样'}
                         </p>
-                        <div className="mt-3 flex items-center gap-2">
+                        <div className="mt-2 sm:mt-3 flex items-center gap-2">
                           <Button
                             size="sm"
                             disabled={dailyTracks.length === 0}
@@ -1257,7 +1257,7 @@ export function App() {
                           <TrackContextMenu key={track.id} track={track}>
                             <div
                               onClick={() => void addTracks([track], true)}
-                              className={`group flex md:grid md:grid-cols-[40px_1fr_140px_64px] items-center justify-between gap-3 rounded-xl px-2.5 md:px-3 py-2 transition-colors cursor-pointer ${
+                              className={`group flex md:grid md:grid-cols-[40px_1fr_140px_64px] items-center justify-between gap-3 rounded-xl px-2.5 md:px-3 py-2 transition-all active:scale-[0.99] cursor-pointer ${
                                 active
                                   ? 'bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]'
                                   : 'hover:bg-[var(--bm-bg-hover)]'
@@ -2039,20 +2039,37 @@ export function App() {
         onOpenArtist={(mid, name) => setView({ type: 'artist', mid, name })}
       />
 
-      {/* Mobile Single-Layer Liquid-Glass Dock: [Discover] (Spinning Vinyl Disc) [Library] */}
+      {/* Mobile Dual Floating Islands: Left [Discover | Library] Glass Pill + Right Independent Spinning Vinyl Disc Island */}
       {!miniMode && (
-        <div className="pointer-events-none fixed inset-x-0 bottom-[max(16px,calc(env(safe-area-inset-bottom,0px)+12px))] z-30 flex justify-center px-6 md:hidden">
+        <div className="pointer-events-none fixed inset-x-0 bottom-[max(18px,calc(env(safe-area-inset-bottom,0px)+12px))] z-30 flex items-center justify-center gap-3 px-5 md:hidden">
           <nav
             aria-label="Primary Mobile Navigation"
-            className="pointer-events-auto relative grid w-full max-w-[272px] grid-cols-[1fr_76px_1fr] items-center rounded-full border border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] px-2 py-1.5 shadow-[var(--bm-shadow-float)] backdrop-blur-2xl"
+            className="pointer-events-auto relative grid h-[54px] w-[196px] grid-cols-2 items-center rounded-full border border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] p-1.5 shadow-[var(--bm-shadow-float)] ring-1 ring-inset ring-white/25 dark:ring-white/10 backdrop-blur-2xl"
           >
+            {/* Sliding Spring Pink Capsule Indicator */}
+            <span
+              aria-hidden="true"
+              className={`pointer-events-none absolute inset-y-1.5 left-1.5 w-[calc((100%-12px)/2)] rounded-full bg-[var(--bm-brand)] shadow-[var(--bm-shadow-brand)] transition-all duration-300 ease-[cubic-bezier(0.34,1.35,0.64,1)] ${
+                view.type === 'settings' ? 'opacity-0 scale-90' : 'opacity-100 scale-100'
+              }`}
+              style={{
+                transform: `translateX(${
+                  view.type === 'playlist' ||
+                  view.type === 'history' ||
+                  view.type === 'favorites' ||
+                  view.type === 'artists' ||
+                  view.type === 'artist'
+                    ? 100
+                    : 0
+                }%)`,
+              }}
+            />
             <FloatingTabPill
               active={view.type === 'search' || view.type === 'import'}
               icon={<Search className="h-[17px] w-[17px]" strokeWidth={2.1} />}
               label="发现"
               onClick={() => setView({ type: 'search' })}
             />
-            <MobileDiscDock onHint={showToast} />
             <FloatingTabPill
               active={
                 view.type === 'playlist' ||
@@ -2066,6 +2083,9 @@ export function App() {
               onClick={() => setView({ type: 'playlist', playlistId: defaultPlaylistId })}
             />
           </nav>
+
+          {/* Independent Floating Vinyl Disc Island */}
+          <MobileDiscDock onHint={showToast} />
         </div>
       )}
 
@@ -2190,9 +2210,9 @@ function FloatingTabPill({
     <button
       type="button"
       onClick={onClick}
-      className={`relative z-10 flex h-10 items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-all duration-200 cursor-pointer active:scale-95 ${
+      className={`relative z-10 flex h-full items-center justify-center gap-1.5 rounded-full text-xs font-semibold transition-colors duration-200 cursor-pointer active:scale-95 ${
         active
-          ? 'bg-[var(--bm-brand)] text-white shadow-[var(--bm-shadow-brand)]'
+          ? 'text-white'
           : 'text-[var(--bm-text-secondary)] hover:text-[var(--bm-text-primary)]'
       }`}
     >

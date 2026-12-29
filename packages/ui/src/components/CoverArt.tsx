@@ -1,3 +1,4 @@
+import { useEffect, useState } from 'react';
 import { Disc3, Play } from 'lucide-react';
 import { cn } from '../utils/cn';
 
@@ -18,6 +19,12 @@ export function CoverArt({
   onClick,
   className,
 }: CoverArtProps) {
+  const [loaded, setLoaded] = useState(false);
+
+  useEffect(() => {
+    setLoaded(false);
+  }, [src]);
+
   const sizeClass = {
     sm: 'h-10 w-10 rounded-lg',
     md: 'h-12 w-12 rounded-xl',
@@ -38,8 +45,13 @@ export function CoverArt({
         <img
           src={src}
           alt={alt}
+          loading="lazy"
           referrerPolicy="no-referrer"
-          className="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+          onLoad={() => setLoaded(true)}
+          className={cn(
+            'h-full w-full object-cover transition-all duration-300 group-hover:scale-105',
+            loaded ? 'opacity-100' : 'opacity-0',
+          )}
         />
       ) : (
         <Disc3 className="h-5 w-5 text-[var(--bm-brand)] opacity-60" strokeWidth={1.75} />

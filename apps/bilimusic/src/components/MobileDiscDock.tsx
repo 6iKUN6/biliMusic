@@ -93,11 +93,15 @@ export function MobileDiscDock({ onHint }: MobileDiscDockProps) {
       const dist = dragX;
       setDragX(0);
       if (dist <= -14) {
+        const nextIdx = currentIndex + 1 < queue.length ? currentIndex + 1 : 0;
+        const nextTitle = queue[nextIdx]?.title;
         void nextTrack();
-        onHint?.('下一首');
+        onHint?.(nextTitle ? `下一首：${nextTitle}` : '下一首');
       } else if (dist >= 14) {
+        const prevIdx = currentIndex <= 0 ? queue.length - 1 : currentIndex - 1;
+        const prevTitle = queue[prevIdx]?.title;
         void prevTrack();
-        onHint?.('上一首');
+        onHint?.(prevTitle ? `上一首：${prevTitle}` : '上一首');
       }
       return;
     }
@@ -120,86 +124,86 @@ export function MobileDiscDock({ onHint }: MobileDiscDockProps) {
   const dashOffset = circumference * (1 - (currentTrack ? playbackProgress : 0));
 
   return (
-    <div className="relative flex items-center justify-center">
-      <button
-        type="button"
-        onClick={handleClick}
-        onTouchStart={handleTouchStart}
-        onTouchMove={handleTouchMove}
-        onTouchEnd={handleTouchEnd}
-        onTouchCancel={handleTouchEnd}
-        aria-label={currentTrack ? `展开播放页：${currentTrack.title}` : '暂未播放曲目'}
-        style={{
-          transform: dragX !== 0 ? `translate3d(${dragX}px, 0, 0)` : undefined,
-          transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
-        }}
-        className="group relative -mt-5 flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-full bg-[var(--bm-bg-elevated)] shadow-[0_8px_24px_rgba(0,0,0,0.22)] ring-1 ring-[var(--bm-glass-border)] cursor-pointer active:scale-95"
+    <button
+      type="button"
+      onClick={handleClick}
+      onTouchStart={handleTouchStart}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onTouchCancel={handleTouchEnd}
+      aria-label={currentTrack ? `展开播放页：${currentTrack.title}` : '暂未播放曲目'}
+      style={{
+        transform: dragX !== 0 ? `translate3d(${dragX}px, 0, 0)` : undefined,
+        transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
+      }}
+      className={`pointer-events-auto group relative flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full border border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] shadow-[var(--bm-shadow-float)] ring-1 ring-inset ring-white/25 dark:ring-white/10 backdrop-blur-2xl cursor-pointer active:scale-92 ${
+        currentTrack && isPlaying ? 'bm-disc-glow' : ''
+      }`}
+    >
+      {/* Outer SVG Progress Ring */}
+      <svg
+        viewBox="0 0 60 60"
+        className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
       >
-        {/* Outer SVG Progress Ring */}
-        <svg
-          viewBox="0 0 60 60"
-          className="pointer-events-none absolute inset-0 h-full w-full -rotate-90"
-        >
+        <circle
+          cx="30"
+          cy="30"
+          r={radius}
+          fill="none"
+          stroke="var(--bm-border)"
+          strokeWidth="2.4"
+          opacity="0.65"
+        />
+        {currentTrack && (
           <circle
             cx="30"
             cy="30"
             r={radius}
             fill="none"
-            stroke="var(--bm-border)"
-            strokeWidth="2.5"
-            opacity="0.7"
+            stroke="var(--bm-brand)"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            strokeDasharray={circumference}
+            strokeDashoffset={dashOffset}
+            style={{ transition: 'stroke-dashoffset 200ms linear' }}
           />
-          {currentTrack && (
-            <circle
-              cx="30"
-              cy="30"
-              r={radius}
-              fill="none"
-              stroke="var(--bm-brand)"
-              strokeWidth="2.5"
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={dashOffset}
-              style={{ transition: 'stroke-dashoffset 200ms linear' }}
-            />
-          )}
-        </svg>
+        )}
+      </svg>
 
-        {/* Inner Vinyl Disc */}
-        <div
-          className={`relative h-[48px] w-[48px] overflow-hidden rounded-full bg-[#18191c] ring-2 ring-[#26282d] ${
-            currentTrack && isPlaying ? 'bm-vinyl-spin' : ''
-          }`}
-        >
-          {currentTrack?.cover ? (
-            <img
-              src={currentTrack.cover}
-              alt={currentTrack.title}
-              referrerPolicy="no-referrer"
-              className="h-full w-full object-cover"
-            />
-          ) : (
-            <div className="flex h-full w-full items-center justify-center bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]">
-              <Disc3 className="h-5 w-5" strokeWidth={2} />
-            </div>
-          )}
+      {/* Inner Vinyl Disc */}
+      <div
+        className={`relative h-[42px] w-[42px] overflow-hidden rounded-full bg-[#18191c] ring-2 ring-[#26282d] ${
+          currentTrack && isPlaying ? 'bm-vinyl-spin' : ''
+        }`}
+      >
+        {currentTrack?.cover ? (
+          <img
+            src={currentTrack.cover}
+            alt={currentTrack.title}
+            referrerPolicy="no-referrer"
+            className="h-full w-full object-cover"
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]">
+            <Disc3 className="h-5 w-5" strokeWidth={2} />
+          </div>
+        )}
 
-          {/* Vinyl center hole / subtle pause play indicator */}
-          {currentTrack && (
-            <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
-              {isLoadingStream ? (
-                <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
-              ) : !isPlaying ? (
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs">
-                  <Play className="h-2.5 w-2.5 fill-current translate-x-[0.5px]" />
-                </span>
-              ) : (
-                <span className="h-2.5 w-2.5 rounded-full border border-white/60 bg-[#18191c]" />
-              )}
-            </div>
-          )}
-        </div>
-      </button>
-    </div>
+        {/* Vinyl center hole / subtle pause play indicator */}
+        {currentTrack && (
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
+            {isLoadingStream ? (
+              <span className="h-4 w-4 animate-spin rounded-full border-2 border-white border-t-transparent" />
+            ) : !isPlaying ? (
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-xs">
+                <Play className="h-2.5 w-2.5 fill-current translate-x-[0.5px]" />
+              </span>
+            ) : (
+              <span className="h-2.5 w-2.5 rounded-full border border-white/60 bg-[#18191c]" />
+            )}
+          </div>
+        )}
+      </div>
+    </button>
   );
 }

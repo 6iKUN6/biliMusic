@@ -294,9 +294,121 @@
   .bm-sheet-anim[data-state="open"],
   .bm-sheet-anim[data-state="closed"],
   .bm-modal-anim[data-state="open"],
-  .bm-modal-anim[data-state="closed"] {
+  .bm-modal-anim[data-state="closed"],
+  .bm-player-enter,
+  .bm-player-exit,
+  .bm-track-enter-up,
+  .bm-track-enter-down,
+  .bm-disc-glow {
     animation: none;
   }
+}
+
+/* Native-app tactile feel on mobile WebView */
+html,
+body {
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+input,
+textarea,
+[contenteditable="true"],
+[data-selectable="true"] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Fullscreen vinyl player enter / exit transitions */
+@keyframes bm-player-enter {
+  from {
+    opacity: 0.4;
+    transform: translate3d(0, 100%, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+}
+
+@keyframes bm-player-exit {
+  from {
+    opacity: 1;
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    opacity: 0.3;
+    transform: translate3d(0, 100%, 0);
+  }
+}
+
+.bm-player-enter {
+  animation: bm-player-enter 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.bm-player-exit {
+  animation: bm-player-exit 230ms cubic-bezier(0.4, 0, 1, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Short-video style vertical track switch entrance */
+@keyframes bm-track-enter-up {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 44px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+@keyframes bm-track-enter-down {
+  from {
+    opacity: 0;
+    transform: translate3d(0, -44px, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.bm-track-enter-up {
+  animation: bm-track-enter-up 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+.bm-track-enter-down {
+  animation: bm-track-enter-down 280ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Soft breathing glow ring for playing floating disc island */
+@keyframes bm-disc-glow {
+  0%, 100% {
+    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.22), 0 0 0 0 rgba(251, 114, 153, 0.28);
+  }
+  50% {
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24), 0 0 0 7px rgba(251, 114, 153, 0);
+  }
+}
+
+.bm-disc-glow {
+  animation: bm-disc-glow 2.4s ease-in-out infinite;
+}
+
+/* Hide scrollbars cleanly on mobile horizontal pills */
+.bm-no-scrollbar {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.bm-no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Ambient sparse danmaku glide animation (GPU-composited) */
