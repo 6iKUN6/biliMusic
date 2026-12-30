@@ -1126,9 +1126,10 @@ pub fn run() {
                 .expect("failed to init WebUpdater");
 
             #[cfg(not(debug_assertions))]
-            if let Some((_ver, active_dir)) = updater.resolve_active_web_root() {
+            if let Some((ver, active_dir)) = updater.resolve_active_web_root() {
                 tauri::async_runtime::block_on(proxy.set_web_root(Some(active_dir)));
-                if let Ok(parsed) = tauri::Url::parse(&proxy.local_web_url()) {
+                let target = format!("{}?_hot={}", proxy.local_web_url(), ver);
+                if let Ok(parsed) = tauri::Url::parse(&target) {
                     if let Some(win) = app.get_webview_window("main") {
                         let _ = win.navigate(parsed);
                     }
@@ -1159,6 +1160,24 @@ pub fn run() {
             }
 
             Ok(())
+        })
+        .on_page_load(|webview, payload| {
+            #[cfg(not(debug_assertions))]
+            if matches!(payload.event(), tauri::webview::PageLoadEvent::Finished) {
+                let current_host = payload.url().host_str().unwrap_or_default();
+                if current_host != "127.0.0.1" {
+                    let state = webview.state::<AppState>();
+                    if let Some((ver, active_dir)) = state.updater.resolve_active_web_root() {
+                        tauri::async_runtime::block_on(state.proxy.set_web_root(Some(active_dir)));
+                        let target = format!("{}?_hot={}", state.proxy.local_web_url(), ver);
+                        if let Ok(parsed) = tauri::Url::parse(&target) {
+                            let _ = webview.navigate(parsed);
+                        }
+                    }
+                }
+            }
+            #[cfg(debug_assertions)]
+            let _ = (webview, payload);
         })
         .on_window_event(|window, event| {
             #[cfg(desktop)]

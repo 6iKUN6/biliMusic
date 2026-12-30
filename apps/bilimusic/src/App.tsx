@@ -143,7 +143,17 @@ export function App() {
     const fetchVersion = () =>
       biliApi
         .getAppVersionInfo()
-        .then((info) => setVersionInfo(info))
+        .then((info) => {
+          setVersionInfo(info);
+          // Safety net: if a hot-update is active on disk but cold start raced back to built-in origin, redirect cleanly
+          if (
+            !import.meta.env.DEV &&
+            info.isHotUpdated &&
+            window.location.hostname !== '127.0.0.1'
+          ) {
+            void biliApi.applyWebUpdate().catch(() => {});
+          }
+        })
         .catch(() => {});
 
     void fetchVersion();

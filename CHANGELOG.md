@@ -2,6 +2,18 @@
 
 All notable changes to **BiliMusic** will be documented in this file.
 
+## [0.2.3] - 2026-12-30
+
+### Added
+- **True 3-Slide Short-Video Vertical Swipe Player**: Redesigned the mobile fullscreen player into a 3-slide vertical viewport (`prev / current / next`) with 1:1 finger tracking and full-viewport snap transitions for effortless short-video-style track switching.
+- **3-Piece Centered Floating Islands TabBar**: Upgraded mobile bottom navigation into three separated liquid-glass floating islands (`[Discover]` — `(Centered Vinyl Disc with SVG progress ring & glow)` — `[Library]`).
+- **Right-Edge Related Drawer Trigger & Smooth Transitions**: Moved mobile related recommendations trigger to a right-middle edge arrow button, added smooth enter/exit animations for `Sheet`, `Modal`, and the fullscreen player, and added CoverArt fade-in loading.
+- **Silent Auto Web Hot-Updates & Auto-Versioning CI**: Frontend hot-updates now download silently in the background with a non-blocking apply banner (auto-applying on next launch), and `Publish Web Hotfix` now auto-resolves the next patch version and `min_native_version` when left blank.
+
+### Fixed
+- **Hot-Update Cold-Start Fallback Race**: Added `on_page_load` redirect in Rust (`lib.rs`) plus a frontend origin check so cold-starting the app never falls back to the stale built-in frontend when a newer hot-update is active.
+- **Native Mobile Tactile Polish**: Disabled WebView tap highlight blocks, overscroll bounce, and accidental text selection on non-input UI elements.
+
 ## [0.2.1] - 2026-12-24
 
 ### Added

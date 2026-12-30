@@ -4,13 +4,13 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'New hotfix version (e.g. v0.1.7)'
-        required: true
-        default: 'v0.1.7'
+        description: 'New hotfix version (leave empty to auto-increment patch, e.g. 0.2.2 -> 0.2.3)'
+        required: false
+        default: ''
       min_native_version:
-        description: 'Minimum compatible native app version (e.g. 0.1.6)'
-        required: true
-        default: '0.1.6'
+        description: 'Minimum compatible native version (leave empty to read from tauri.conf.json)'
+        required: false
+        default: ''
       notes:
         description: 'Release notes shown in the in-app update modal'
         required: false
@@ -37,22 +37,91 @@ jobs:
           node-version: 22
           cache: pnpm
 
+      - name: Resolve hotfix & min native versions
+        id: ver
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_MIN_NATIVE: ${{ inputs.min_native_version }}
+          REPO: ${{ github.repository }}
+        run: |
+          node - <<'JS'
+          const fs = require('fs');
+
+          function normalize(v) {
+            return String(v || '').trim().replace(/^v/i, '');
+          }
+          function parseTuple(v) {
+            const parts = normalize(v).split('.').map((n) => parseInt(n, 10) || 0);
+            while (parts.length < 3) parts.push(0);
+            return parts.slice(0, 3);
+          }
+          function cmp(a, b) {
+            const ta = parseTuple(a);
+            const tb = parseTuple(b);
+            for (let i = 0; i < 3; i++) {
+              if (ta[i] !== tb[i]) return ta[i] - tb[i];
+            }
+            return 0;
+          }
+          function bumpPatch(v) {
+            const t = parseTuple(v);
+            return `${t[0]}.${t[1]}.${t[2] + 1}`;
+          }
+
+          (async () => {
+            const tauriConf = JSON.parse(
+              fs.readFileSync('apps/bilimusic/src-tauri/tauri.conf.json', 'utf8'),
+            );
+            const nativeVersion = normalize(tauriConf.version);
+            const minNative = normalize(process.env.INPUT_MIN_NATIVE) || nativeVersion;
+
+            let targetVersion = normalize(process.env.INPUT_TAG);
+            if (!targetVersion) {
+              let remoteWebVersion = '';
+              try {
+                const res = await fetch(
+                  `https://raw.githubusercontent.com/${process.env.REPO}/web-updates/update.json`,
+                );
+                if (res.ok) {
+                  const data = await res.json();
+                  remoteWebVersion = normalize(data.version);
+                }
+              } catch {
+                // First hotfix or transient error: fall back to nativeVersion
+              }
+              const base =
+                remoteWebVersion && cmp(remoteWebVersion, nativeVersion) > 0
+                  ? remoteWebVersion
+                  : nativeVersion;
+              targetVersion = bumpPatch(base);
+              console.log(
+                `Auto-resolved hotfix version: native=${nativeVersion}, remoteWeb=${remoteWebVersion || 'none'} -> next=${targetVersion}`,
+              );
+            }
+
+            const out = process.env.GITHUB_OUTPUT;
+            fs.appendFileSync(out, `version=${targetVersion}\n`);
+            fs.appendFileSync(out, `tag=v${targetVersion}\n`);
+            fs.appendFileSync(out, `min_native=${minNative}\n`);
+          })();
+          JS
+
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
       - name: Build frontend bundle
+        env:
+          BILIMUSIC_WEB_VERSION: ${{ steps.ver.outputs.version }}
         run: pnpm --filter @bili-music/app build
 
       - name: Package web-bundle.tar.gz and update.json
         env:
-          TARGET_TAG: ${{ inputs.tag }}
-          MIN_NATIVE: ${{ inputs.min_native_version }}
+          VERSION: ${{ steps.ver.outputs.version }}
+          MIN_NATIVE: ${{ steps.ver.outputs.min_native }}
           RELEASE_NOTES: ${{ inputs.notes }}
           REPO: ${{ github.repository }}
         run: |
           mkdir -p /tmp/web-updates
-          export VERSION="${TARGET_TAG#v}"
-          export MIN_NATIVE
           tar --format=ustar -czf /tmp/web-updates/web-bundle.tar.gz -C apps/bilimusic/dist .
           export SHA256=$(sha256sum /tmp/web-updates/web-bundle.tar.gz | awk '{print $1}')
           export SIZE=$(stat -c%s /tmp/web-updates/web-bundle.tar.gz)
@@ -82,9 +151,18 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add update.json web-bundle.tar.gz
-          git commit -m "chore(web-hotfix): publish v${VERSION}"
+          git commit -m "chore(web-hotfix): publish ${TAG}"
           git remote add origin "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
           git push --force origin web-updates
+
+          {
+            echo "### Web Hotfix Published"
+            echo ""
+            echo "- **Hotfix Version**: \`${TAG}\`"
+            echo "- **Min Native Version**: \`v${MIN_NATIVE}\`"
+            echo "- **Branch**: \`web-updates\`"
+          } >> "$GITHUB_STEP_SUMMARY"
         env:
-          VERSION: ${{ inputs.tag }}
+          TAG: ${{ steps.ver.outputs.tag }}
+          MIN_NATIVE: ${{ steps.ver.outputs.min_native }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
