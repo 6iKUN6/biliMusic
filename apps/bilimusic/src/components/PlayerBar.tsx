@@ -161,6 +161,7 @@ export function PlayerBar({
   const swipeYRef = useRef<number>(0);
   const snapLockedRef = useRef<boolean>(false);
   const awaitingTrackSwapRef = useRef<boolean>(false);
+  const lastGestureEndTimeRef = useRef<number>(0);
   const swipeTouchRef = useRef<{
     startX: number;
     startY: number;
@@ -271,6 +272,7 @@ export function PlayerBar({
     const elapsed = Math.max(1, performance.now() - st.startTime);
 
     if (st.axis === 'x') {
+      lastGestureEndTimeRef.current = performance.now();
       const dist = swipeX;
       const velocity = dist / elapsed;
       setSwipingDismissX(false);
@@ -282,6 +284,7 @@ export function PlayerBar({
     }
 
     if (st.axis === 'y') {
+      lastGestureEndTimeRef.current = performance.now();
       const dist = swipeYRef.current;
       const velocity = Math.abs(dist) / elapsed;
       const vh = expandedBodyRef.current?.clientHeight || window.innerHeight * 0.85;
@@ -557,6 +560,14 @@ export function PlayerBar({
     const id = window.setInterval(tick, 1000);
     return () => window.clearInterval(id);
   }, [sleepTimer, clearSleepTimer, setIsPlaying]);
+
+  const handleArtworkClick = () => {
+    // Prevent synthetic click fired right after a swipe-to-dismiss or vertical track-swipe gesture
+    if (performance.now() - lastGestureEndTimeRef.current < 450) {
+      return;
+    }
+    handleTogglePlay();
+  };
 
   const handleTogglePlay = () => {
     const audio = audioRef.current;
@@ -1195,11 +1206,11 @@ export function PlayerBar({
                   src={currentTrack.cover}
                   alt={currentTrack.title}
                   playing={isPlaying}
-                  onClick={handleTogglePlay}
+                  onClick={handleArtworkClick}
                 />
               ) : (
                 <div
-                  onClick={handleTogglePlay}
+                  onClick={handleArtworkClick}
                   className="h-64 w-64 sm:h-72 sm:w-72 overflow-hidden rounded-3xl shadow-[var(--bm-shadow-md)] ring-1 ring-black/8 bg-[var(--bm-brand-soft)] cursor-pointer"
                 >
                   {currentTrack.cover && (
