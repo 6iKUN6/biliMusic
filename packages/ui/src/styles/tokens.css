@@ -402,6 +402,33 @@ textarea,
   animation: bm-disc-glow 2.4s ease-in-out infinite;
 }
 
+/* Jelly squash-and-stretch blob squeezing under the center vinyl notch */
+@keyframes bm-tab-jelly-squeeze {
+  0% {
+    transform: scaleX(1) scaleY(1) translateY(0);
+  }
+  25% {
+    transform: scaleX(1.22) scaleY(0.76) translateY(4px);
+  }
+  48% {
+    transform: scaleX(1.44) scaleY(0.46) translateY(11px);
+  }
+  74% {
+    transform: scaleX(0.9) scaleY(1.1) translateY(-1px);
+  }
+  88% {
+    transform: scaleX(1.04) scaleY(0.96) translateY(0);
+  }
+  100% {
+    transform: scaleX(1) scaleY(1) translateY(0);
+  }
+}
+
+.bm-tab-jelly-squeeze {
+  animation: bm-tab-jelly-squeeze 480ms cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
 /* Hide scrollbars cleanly on mobile horizontal pills */
 .bm-no-scrollbar {
   scrollbar-width: none;

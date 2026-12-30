@@ -527,6 +527,8 @@ export function App() {
   );
 
   const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const [tabJellyKey, setTabJellyKey] = useState(0);
+  const prevMobileTabRef = useRef<'discover' | 'library'>('discover');
   const [playlistFilter, setPlaylistFilter] = useState('');
   const [renameModalOpen, setRenameModalOpen] = useState(false);
   const [renameInput, setRenameInput] = useState('');
@@ -554,6 +556,24 @@ export function App() {
   useEffect(() => {
     setPlaylistFilter('');
   }, [view.type, view.type === 'playlist' ? view.playlistId : '']);
+
+  const mobileDockTab: 'discover' | 'library' | 'none' =
+    view.type === 'settings'
+      ? 'none'
+      : view.type === 'playlist' ||
+          view.type === 'history' ||
+          view.type === 'favorites' ||
+          view.type === 'artists' ||
+          view.type === 'artist'
+        ? 'library'
+        : 'discover';
+
+  useEffect(() => {
+    if (mobileDockTab !== 'none' && mobileDockTab !== prevMobileTabRef.current) {
+      prevMobileTabRef.current = mobileDockTab;
+      setTabJellyKey((k) => k + 1);
+    }
+  }, [mobileDockTab]);
 
   const exitSearchResults = () => {
     setSearchResults([]);
@@ -2097,12 +2117,30 @@ export function App() {
               />
             </svg>
 
-            {/* Real Frosted Backdrop Layer Clipped Precisely to the Concave-Notch Silhouette */}
+            {/* Real Frosted Backdrop + Jelly Pink Blob Clipped Precisely to the Concave-Notch Silhouette */}
             <div
               aria-hidden="true"
               style={{ clipPath: 'url(#bm-notch-dock-clip)' }}
               className="pointer-events-none absolute inset-0 backdrop-blur-2xl"
-            />
+            >
+              {/* Sliding Pink Jelly Blob that squeezes underneath the center vinyl notch */}
+              <div
+                className={`absolute left-2 top-2 h-10 w-[98px] transition-all duration-[460ms] ease-[cubic-bezier(0.32,1.26,0.58,1)] ${
+                  mobileDockTab === 'none' ? 'opacity-0 scale-75' : 'opacity-100 scale-100'
+                }`}
+                style={{
+                  transform: `translate3d(${mobileDockTab === 'library' ? 182 : 0}px, 0, 0)`,
+                  willChange: 'transform',
+                }}
+              >
+                <div
+                  key={tabJellyKey}
+                  className={`h-full w-full rounded-full bg-[var(--bm-brand)] shadow-[var(--bm-shadow-brand)] ${
+                    tabJellyKey > 0 ? 'bm-tab-jelly-squeeze' : ''
+                  }`}
+                />
+              </div>
+            </div>
 
             {/* Left & Right Nav Tabs Inside the Unified Bar */}
             <div className="relative z-10 grid h-full w-full grid-cols-[1fr_84px_1fr] items-center px-2">
@@ -2282,9 +2320,9 @@ function FloatingTabPill({
     <button
       type="button"
       onClick={onClick}
-      className={`relative z-10 flex h-10 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-all duration-200 cursor-pointer active:scale-95 ${
+      className={`relative z-10 flex h-10 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-colors duration-250 cursor-pointer active:scale-95 ${
         active
-          ? 'bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]'
+          ? 'text-white'
           : 'text-[var(--bm-text-secondary)] hover:text-[var(--bm-text-primary)]'
       }`}
     >
