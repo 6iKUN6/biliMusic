@@ -2070,35 +2070,69 @@ export function App() {
         onOpenArtist={(mid, name) => setView({ type: 'artist', mid, name })}
       />
 
-      {/* Mobile 3-Piece Centered Floating Islands: [Discover Island]  (Centered Vinyl Disc Island)  [Library Island] */}
+      {/* Mobile Curved-Notch Floating Island Dock: Unified Glass Bar with Concave Center Cradle + Centered Spinning Disc */}
       {!miniMode && (
-        <nav
-          aria-label="Primary Mobile Navigation"
-          className="pointer-events-none fixed inset-x-0 bottom-[max(18px,calc(env(safe-area-inset-bottom,0px)+12px))] z-30 flex items-center justify-center gap-3.5 px-5 md:hidden"
-        >
-          <FloatingTabPill
-            active={view.type === 'search' || view.type === 'import'}
-            icon={<Search className="h-[17px] w-[17px]" strokeWidth={2.1} />}
-            label="发现"
-            onClick={() => setView({ type: 'search' })}
-          />
+        <div className="pointer-events-none fixed inset-x-0 bottom-[max(16px,calc(env(safe-area-inset-bottom,0px)+10px))] z-30 flex justify-center px-4 md:hidden">
+          <nav
+            aria-label="Primary Mobile Navigation"
+            className="pointer-events-auto relative h-[56px] w-[296px] select-none"
+          >
+            {/* Unified Curved-Notch Glass Background + Crisp 1px Border SVG */}
+            <svg
+              viewBox="0 0 296 56"
+              fill="none"
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-0 h-full w-full overflow-visible drop-shadow-[0_10px_28px_rgba(0,0,0,0.16)]"
+            >
+              <defs>
+                <clipPath id="bm-notch-dock-clip">
+                  <path d="M 28 0 L 103.7 0 A 10 10 0 0 1 113.56 8.22 A 35 35 0 0 0 182.44 8.22 A 10 10 0 0 1 192.3 0 L 268 0 A 28 28 0 0 1 268 56 L 28 56 A 28 28 0 0 1 28 0 Z" />
+                </clipPath>
+              </defs>
+              <path
+                d="M 28 0.5 L 103.7 0.5 A 9.5 9.5 0 0 1 113.1 8.3 A 35.5 35.5 0 0 0 182.9 8.3 A 9.5 9.5 0 0 1 192.3 0.5 L 268 0.5 A 27.5 27.5 0 0 1 268 55.5 L 28 55.5 A 27.5 27.5 0 0 1 28 0.5 Z"
+                fill="var(--bm-bg-glass)"
+                stroke="var(--bm-glass-border)"
+                strokeWidth="1"
+              />
+            </svg>
 
-          {/* Centered Floating Vinyl Disc Island */}
-          <MobileDiscDock onHint={showToast} />
+            {/* Real Frosted Backdrop Layer Clipped Precisely to the Concave-Notch Silhouette */}
+            <div
+              aria-hidden="true"
+              style={{ clipPath: 'url(#bm-notch-dock-clip)' }}
+              className="pointer-events-none absolute inset-0 backdrop-blur-2xl"
+            />
 
-          <FloatingTabPill
-            active={
-              view.type === 'playlist' ||
-              view.type === 'history' ||
-              view.type === 'favorites' ||
-              view.type === 'artists' ||
-              view.type === 'artist'
-            }
-            icon={<Heart className="h-[17px] w-[17px]" strokeWidth={2.1} />}
-            label="曲库"
-            onClick={() => setView({ type: 'playlist', playlistId: defaultPlaylistId })}
-          />
-        </nav>
+            {/* Left & Right Nav Tabs Inside the Unified Bar */}
+            <div className="relative z-10 grid h-full w-full grid-cols-[1fr_84px_1fr] items-center px-2">
+              <FloatingTabPill
+                active={view.type === 'search' || view.type === 'import'}
+                icon={<Search className="h-[17px] w-[17px]" strokeWidth={2.1} />}
+                label="发现"
+                onClick={() => setView({ type: 'search' })}
+              />
+              <div aria-hidden="true" />
+              <FloatingTabPill
+                active={
+                  view.type === 'playlist' ||
+                  view.type === 'history' ||
+                  view.type === 'favorites' ||
+                  view.type === 'artists' ||
+                  view.type === 'artist'
+                }
+                icon={<Heart className="h-[17px] w-[17px]" strokeWidth={2.1} />}
+                label="曲库"
+                onClick={() => setView({ type: 'playlist', playlistId: defaultPlaylistId })}
+              />
+            </div>
+
+            {/* Centered Spinning Vinyl Disc Cradled Concentrically Above the Notch (center at y=2px, r=29px -> top=-27px) */}
+            <div className="pointer-events-none absolute left-1/2 -top-[27px] z-20 -translate-x-1/2">
+              <MobileDiscDock onHint={showToast} />
+            </div>
+          </nav>
+        </div>
       )}
 
       {/* Silent Hot-Update Ready Banner (non-blocking; applies automatically on next launch) */}
@@ -2248,10 +2282,10 @@ function FloatingTabPill({
     <button
       type="button"
       onClick={onClick}
-      className={`pointer-events-auto relative z-10 flex h-12 min-w-[92px] items-center justify-center gap-1.5 rounded-full border px-4 text-xs font-semibold shadow-[var(--bm-shadow-float)] ring-1 ring-inset backdrop-blur-2xl transition-all duration-250 cursor-pointer active:scale-95 ${
+      className={`relative z-10 flex h-10 items-center justify-center gap-1.5 rounded-full px-3 text-xs font-semibold transition-all duration-200 cursor-pointer active:scale-95 ${
         active
-          ? 'border-[var(--bm-brand)]/40 bg-[var(--bm-brand)] text-white shadow-[var(--bm-shadow-brand)] ring-white/25'
-          : 'border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] text-[var(--bm-text-secondary)] ring-white/25 dark:ring-white/10 hover:text-[var(--bm-text-primary)]'
+          ? 'bg-[var(--bm-brand-soft)] text-[var(--bm-brand)]'
+          : 'text-[var(--bm-text-secondary)] hover:text-[var(--bm-text-primary)]'
       }`}
     >
       <span
