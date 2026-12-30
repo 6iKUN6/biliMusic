@@ -136,7 +136,7 @@ export function MobileDiscDock({ onHint }: MobileDiscDockProps) {
         transform: dragX !== 0 ? `translate3d(${dragX}px, 0, 0)` : undefined,
         transition: dragging ? 'none' : 'transform 220ms cubic-bezier(0.22, 1, 0.36, 1)',
       }}
-      className={`pointer-events-auto group relative flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full border border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] shadow-[var(--bm-shadow-float)] ring-1 ring-inset ring-white/25 dark:ring-white/10 backdrop-blur-2xl cursor-pointer active:scale-92 ${
+      className={`pointer-events-auto group relative flex h-[58px] w-[58px] shrink-0 items-center justify-center rounded-full border border-[var(--bm-glass-border)] bg-[var(--bm-bg-glass)] shadow-[var(--bm-shadow-float)] ring-1 ring-inset ring-white/25 dark:ring-white/10 backdrop-blur-2xl cursor-pointer active:scale-92 ${
         currentTrack && isPlaying ? 'bm-disc-glow' : ''
       }`}
     >
@@ -172,7 +172,7 @@ export function MobileDiscDock({ onHint }: MobileDiscDockProps) {
 
       {/* Inner Vinyl Disc */}
       <div
-        className={`relative h-[42px] w-[42px] overflow-hidden rounded-full bg-[#18191c] ring-2 ring-[#26282d] ${
+        className={`relative h-[46px] w-[46px] overflow-hidden rounded-full bg-[#18191c] ring-2 ring-[#26282d] ${
           currentTrack && isPlaying ? 'bm-vinyl-spin' : ''
         }`}
       >

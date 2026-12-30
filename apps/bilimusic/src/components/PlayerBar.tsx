@@ -149,14 +149,15 @@ export function PlayerBar({
   const [swipeY, setSwipeY] = useState(0);
   const [swipeX, setSwipeX] = useState(0);
   const [swipingTrackY, setSwipingTrackY] = useState(false);
+  const [snapAnimatingY, setSnapAnimatingY] = useState(false);
   const [swipingDismissX, setSwipingDismissX] = useState(false);
-  const [trackAnimDir, setTrackAnimDir] = useState<'none' | 'up' | 'down'>('none');
   const [playerMounted, setPlayerMounted] = useState(false);
   const [playerClosing, setPlayerClosing] = useState(false);
   const [relatedSheetOpen, setRelatedSheetOpen] = useState(false);
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
   const lastPersistTimeRef = useRef<number>(0);
   const lastProgressSyncRef = useRef<number>(0);
+  const snapTimerRef = useRef<number | null>(null);
   const expandedBodyRef = useRef<HTMLDivElement>(null);
   const swipeTouchRef = useRef<{
     startX: number;
@@ -168,6 +169,7 @@ export function PlayerBar({
   } | null>(null);
 
   const handlePlayerTouchStart = (e: TouchEvent<HTMLDivElement>) => {
+    if (snapAnimatingY) return;
     const t = e.touches[0];
     if (!t) return;
     // Ignore touch starting directly on range slider thumb/track so seeking never conflicts
@@ -177,7 +179,7 @@ export function PlayerBar({
       return;
     }
     const canEdgeSwipe = t.clientX <= 52;
-    const canTrackSwipeY = !showLyrics && queue.length > 0;
+    const canTrackSwipeY = !showLyrics && (queue.length > 1 || relatedTracks.length > 0);
     if (!canEdgeSwipe && !canTrackSwipeY) {
       swipeTouchRef.current = null;
       return;
@@ -202,7 +204,7 @@ export function PlayerBar({
       if (st.canEdgeSwipe && dx > 12 && dx > Math.abs(dy) * 1.2) {
         st.axis = 'x';
         setSwipingDismissX(true);
-      } else if (st.canTrackSwipeY && Math.abs(dy) > 12 && Math.abs(dy) > Math.abs(dx) * 1.25) {
+      } else if (st.canTrackSwipeY && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx) * 1.15) {
         st.axis = 'y';
         setSwipingTrackY(true);
       } else if (Math.abs(dx) > 14 || Math.abs(dy) > 14) {
@@ -215,7 +217,8 @@ export function PlayerBar({
     if (st.axis === 'x') {
       setSwipeX(Math.max(0, dx));
     } else if (st.axis === 'y') {
-      setSwipeY(Math.max(-160, Math.min(160, dy * 0.65)));
+      const vh = expandedBodyRef.current?.clientHeight || window.innerHeight * 0.85;
+      setSwipeY(Math.max(-vh, Math.min(vh, dy)));
     }
   };
 
@@ -245,16 +248,45 @@ export function PlayerBar({
     if (st.axis === 'y') {
       const dist = swipeY;
       const velocity = Math.abs(dist) / elapsed;
+      const vh = expandedBodyRef.current?.clientHeight || window.innerHeight * 0.85;
+      const threshold = Math.min(120, vh * 0.16);
       setSwipingTrackY(false);
-      setSwipeY(0);
-      // Short-video style vertical swipe: swipe up -> next track, swipe down -> prev track
-      if (dist <= -58 || (dist < -26 && velocity > 0.38)) {
-        setTrackAnimDir('up');
-        void nextTrack();
-      } else if (dist >= 58 || (dist > 26 && velocity > 0.38)) {
-        setTrackAnimDir('down');
-        void prevTrack();
+
+      // True short-video 3-slide snap: animate full viewport height, then swap track seamlessly
+      if (dist <= -threshold || (dist < -28 && velocity > 0.35)) {
+        setSnapAnimatingY(true);
+        setSwipeY(-vh);
+        if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
+        snapTimerRef.current = window.setTimeout(() => {
+          snapTimerRef.current = null;
+          setSnapAnimatingY(false);
+          setSwipeY(0);
+          void nextTrack();
+        }, 270);
+        return;
       }
+
+      if (dist >= threshold || (dist > 28 && velocity > 0.35)) {
+        setSnapAnimatingY(true);
+        setSwipeY(vh);
+        if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
+        snapTimerRef.current = window.setTimeout(() => {
+          snapTimerRef.current = null;
+          setSnapAnimatingY(false);
+          setSwipeY(0);
+          void prevTrack();
+        }, 270);
+        return;
+      }
+
+      // Snap back to center
+      setSnapAnimatingY(true);
+      setSwipeY(0);
+      if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
+      snapTimerRef.current = window.setTimeout(() => {
+        snapTimerRef.current = null;
+        setSnapAnimatingY(false);
+      }, 260);
       return;
     }
 
@@ -711,6 +743,14 @@ export function PlayerBar({
     effectiveDuration > 0 ? Math.min(100, (displayTime / effectiveDuration) * 100) : 0;
 
   const recommended = relatedTracks.slice(0, 6);
+  const prevPreviewTrack =
+    queue.length > 1
+      ? queue[currentIndex <= 0 ? queue.length - 1 : currentIndex - 1]
+      : null;
+  const nextPreviewTrack =
+    currentIndex + 1 < queue.length
+      ? queue[currentIndex + 1]
+      : recommended[0] ?? (queue.length > 1 ? queue[0] : null);
 
   const audioElement = (
     <audio
@@ -1039,33 +1079,63 @@ export function PlayerBar({
             </div>
           </header>
 
-          {/* Body */}
+          {/* Body: 3-Slide Short-Video Vertical Swipe Viewport */}
           <div
             ref={expandedBodyRef}
-            style={{
-              transform: swipeY !== 0 ? `translate3d(0, ${swipeY}px, 0)` : undefined,
-              opacity:
-                swipeY !== 0 ? Math.max(0.45, 1 - Math.abs(swipeY) / 260) : undefined,
-              transition: swipingTrackY
-                ? 'none'
-                : 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1), opacity 220ms ease',
-            }}
-            className="relative z-10 flex flex-1 min-h-0 flex-col md:flex-row items-center justify-center gap-6 md:gap-14 overflow-y-auto px-5 sm:px-6 pt-2 pb-[calc(24px+env(safe-area-inset-bottom,0px))]"
+            className="relative z-10 flex-1 min-h-0 overflow-hidden"
           >
-            {/* Left / Top: Rotating Vinyl CD, Modern Cover, or Synced AI/CC Lyrics */}
             <div
-              key={currentTrack.id}
-              onAnimationEnd={() => {
-                if (trackAnimDir !== 'none') setTrackAnimDir('none');
+              style={{
+                transform: swipeY !== 0 ? `translate3d(0, ${swipeY}px, 0)` : undefined,
+                transition:
+                  swipingTrackY || !snapAnimatingY
+                    ? 'none'
+                    : 'transform 270ms cubic-bezier(0.22, 1, 0.36, 1)',
               }}
-              className={`flex w-full max-w-sm flex-col items-center ${
-                trackAnimDir === 'up'
-                  ? 'bm-track-enter-up'
-                  : trackAnimDir === 'down'
-                    ? 'bm-track-enter-down'
-                    : ''
-              }`}
+              className="relative h-full w-full will-change-transform"
             >
+              {/* Slide Above (-100%): Previous Track Preview */}
+              {prevPreviewTrack && (swipingTrackY || snapAnimatingY) && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 bottom-full flex h-full flex-col items-center justify-center px-5 sm:px-6 pt-2 pb-[calc(24px+env(safe-area-inset-bottom,0px))]"
+                >
+                  <div className="flex w-full max-w-sm flex-col items-center opacity-90">
+                    {artStyle === 'vinyl' ? (
+                      <VinylDisc
+                        src={prevPreviewTrack.cover}
+                        alt={prevPreviewTrack.title}
+                        playing={false}
+                      />
+                    ) : (
+                      <div className="h-64 w-64 sm:h-72 sm:w-72 overflow-hidden rounded-3xl shadow-[var(--bm-shadow-md)] ring-1 ring-black/8 bg-[var(--bm-brand-soft)]">
+                        {prevPreviewTrack.cover && (
+                          <img
+                            src={prevPreviewTrack.cover}
+                            alt={prevPreviewTrack.title}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        )}
+                      </div>
+                    )}
+                    <div className="mt-6 w-full text-center">
+                      <p className="text-[11px] font-medium text-[var(--bm-brand)]">上一首</p>
+                      <h2 className="mt-1 line-clamp-2 text-lg font-bold text-[var(--bm-text-primary)]">
+                        {prevPreviewTrack.title}
+                      </h2>
+                      <p className="mt-1 text-xs text-[var(--bm-text-secondary)]">
+                        {prevPreviewTrack.author}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Center Slide (0%): Current Active Track */}
+              <div className="flex h-full w-full flex-col md:flex-row items-center justify-center gap-6 md:gap-14 overflow-y-auto px-5 sm:px-6 pt-2 pb-[calc(24px+env(safe-area-inset-bottom,0px))]">
+                {/* Left / Top: Rotating Vinyl CD, Modern Cover, or Synced AI/CC Lyrics */}
+                <div className="flex w-full max-w-sm flex-col items-center">
               {showLyrics ? (
                 <LyricsView
                   bvid={currentTrack.bvid}
@@ -1519,6 +1589,46 @@ export function PlayerBar({
                 </div>
               </div>
             )}
+              </div>
+
+              {/* Slide Below (+100%): Next Track Preview */}
+              {nextPreviewTrack && (swipingTrackY || snapAnimatingY) && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-x-0 top-full flex h-full flex-col items-center justify-center px-5 sm:px-6 pt-2 pb-[calc(24px+env(safe-area-inset-bottom,0px))]"
+                >
+                  <div className="flex w-full max-w-sm flex-col items-center opacity-90">
+                    {artStyle === 'vinyl' ? (
+                      <VinylDisc
+                        src={nextPreviewTrack.cover}
+                        alt={nextPreviewTrack.title}
+                        playing={false}
+                      />
+                    ) : (
+                      <div className="h-64 w-64 sm:h-72 sm:w-72 overflow-hidden rounded-3xl shadow-[var(--bm-shadow-md)] ring-1 ring-black/8 bg-[var(--bm-brand-soft)]">
+                        {nextPreviewTrack.cover && (
+                          <img
+                            src={nextPreviewTrack.cover}
+                            alt={nextPreviewTrack.title}
+                            referrerPolicy="no-referrer"
+                            className="h-full w-full object-cover"
+                          />
+                        )}
+                      </div>
+                    )}
+                    <div className="mt-6 w-full text-center">
+                      <p className="text-[11px] font-medium text-[var(--bm-brand)]">下一首</p>
+                      <h2 className="mt-1 line-clamp-2 text-lg font-bold text-[var(--bm-text-primary)]">
+                        {nextPreviewTrack.title}
+                      </h2>
+                      <p className="mt-1 text-xs text-[var(--bm-text-secondary)]">
+                        {nextPreviewTrack.author}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
           {/* Mobile Right-Middle Edge Arrow Trigger for Related Recommendations Drawer */}
           <button
