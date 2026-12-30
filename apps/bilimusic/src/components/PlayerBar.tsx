@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type TouchEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type TouchEvent } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import {
   ChevronDown,
@@ -146,10 +146,7 @@ export function PlayerBar({
   const [volumePopoverOpen, setVolumePopoverOpen] = useState(false);
   const volumePopoverRef = useRef<HTMLDivElement>(null);
   const [skipNotice, setSkipNotice] = useState<string | null>(null);
-  const [swipeY, setSwipeY] = useState(0);
   const [swipeX, setSwipeX] = useState(0);
-  const [swipingTrackY, setSwipingTrackY] = useState(false);
-  const [snapAnimatingY, setSnapAnimatingY] = useState(false);
   const [swipingDismissX, setSwipingDismissX] = useState(false);
   const [playerMounted, setPlayerMounted] = useState(false);
   const [playerClosing, setPlayerClosing] = useState(false);
@@ -158,7 +155,12 @@ export function PlayerBar({
   const lastPersistTimeRef = useRef<number>(0);
   const lastProgressSyncRef = useRef<number>(0);
   const snapTimerRef = useRef<number | null>(null);
+  const fallbackResetTimerRef = useRef<number | null>(null);
   const expandedBodyRef = useRef<HTMLDivElement>(null);
+  const trackRailRef = useRef<HTMLDivElement>(null);
+  const swipeYRef = useRef<number>(0);
+  const snapLockedRef = useRef<boolean>(false);
+  const awaitingTrackSwapRef = useRef<boolean>(false);
   const swipeTouchRef = useRef<{
     startX: number;
     startY: number;
@@ -168,8 +170,37 @@ export function PlayerBar({
     axis: 'none' | 'y' | 'x' | 'other';
   } | null>(null);
 
+  const resetRailImmediate = () => {
+    const rail = trackRailRef.current;
+    if (rail) {
+      rail.style.transition = 'none';
+      rail.style.transform = 'translate3d(0, 0, 0)';
+    }
+    swipeYRef.current = 0;
+    snapLockedRef.current = false;
+    awaitingTrackSwapRef.current = false;
+  };
+
+  // Atomically reset rail to 0px BEFORE paint on the exact frame the new track commits -> zero snap bounce!
+  useLayoutEffect(() => {
+    if (awaitingTrackSwapRef.current) {
+      if (fallbackResetTimerRef.current !== null) {
+        window.clearTimeout(fallbackResetTimerRef.current);
+        fallbackResetTimerRef.current = null;
+      }
+      resetRailImmediate();
+    }
+  }, [currentTrack?.id]);
+
+  useEffect(() => {
+    return () => {
+      if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
+      if (fallbackResetTimerRef.current !== null) window.clearTimeout(fallbackResetTimerRef.current);
+    };
+  }, []);
+
   const handlePlayerTouchStart = (e: TouchEvent<HTMLDivElement>) => {
-    if (snapAnimatingY) return;
+    if (snapLockedRef.current) return;
     const t = e.touches[0];
     if (!t) return;
     // Ignore touch starting directly on range slider thumb/track so seeking never conflicts
@@ -206,7 +237,9 @@ export function PlayerBar({
         setSwipingDismissX(true);
       } else if (st.canTrackSwipeY && Math.abs(dy) > 10 && Math.abs(dy) > Math.abs(dx) * 1.15) {
         st.axis = 'y';
-        setSwipingTrackY(true);
+        if (trackRailRef.current) {
+          trackRailRef.current.style.transition = 'none';
+        }
       } else if (Math.abs(dx) > 14 || Math.abs(dy) > 14) {
         st.axis = 'other';
         return;
@@ -217,8 +250,13 @@ export function PlayerBar({
     if (st.axis === 'x') {
       setSwipeX(Math.max(0, dx));
     } else if (st.axis === 'y') {
+      // Zero-rerender direct GPU transform for buttery 60/120fps tracking
       const vh = expandedBodyRef.current?.clientHeight || window.innerHeight * 0.85;
-      setSwipeY(Math.max(-vh, Math.min(vh, dy)));
+      const clamped = Math.max(-vh, Math.min(vh, dy));
+      swipeYRef.current = clamped;
+      if (trackRailRef.current) {
+        trackRailRef.current.style.transform = `translate3d(0, ${clamped}px, 0)`;
+      }
     }
   };
 
@@ -227,9 +265,7 @@ export function PlayerBar({
     swipeTouchRef.current = null;
     if (!st) {
       setSwipingDismissX(false);
-      setSwipingTrackY(false);
       setSwipeX(0);
-      setSwipeY(0);
       return;
     }
     const elapsed = Math.max(1, performance.now() - st.startTime);
@@ -246,54 +282,61 @@ export function PlayerBar({
     }
 
     if (st.axis === 'y') {
-      const dist = swipeY;
+      const dist = swipeYRef.current;
       const velocity = Math.abs(dist) / elapsed;
       const vh = expandedBodyRef.current?.clientHeight || window.innerHeight * 0.85;
       const threshold = Math.min(120, vh * 0.16);
-      setSwipingTrackY(false);
+      const rail = trackRailRef.current;
 
-      // True short-video 3-slide snap: animate full viewport height, then swap track seamlessly
-      if (dist <= -threshold || (dist < -28 && velocity > 0.35)) {
-        setSnapAnimatingY(true);
-        setSwipeY(-vh);
+      const triggerSnap = (targetY: number, direction: 'next' | 'prev' | 'cancel') => {
+        snapLockedRef.current = true;
+        swipeYRef.current = targetY;
+        if (rail) {
+          rail.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
+          rail.style.transform = `translate3d(0, ${targetY}px, 0)`;
+        }
         if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
         snapTimerRef.current = window.setTimeout(() => {
           snapTimerRef.current = null;
-          setSnapAnimatingY(false);
-          setSwipeY(0);
-          void nextTrack();
-        }, 270);
+          if (direction === 'cancel') {
+            resetRailImmediate();
+            return;
+          }
+          awaitingTrackSwapRef.current = true;
+          if (direction === 'next') {
+            void nextTrack();
+          } else {
+            void prevTrack();
+          }
+          // Safety fallback in case track id does not change (e.g. single track or network failure)
+          if (fallbackResetTimerRef.current !== null) {
+            window.clearTimeout(fallbackResetTimerRef.current);
+          }
+          fallbackResetTimerRef.current = window.setTimeout(() => {
+            fallbackResetTimerRef.current = null;
+            if (awaitingTrackSwapRef.current) {
+              resetRailImmediate();
+            }
+          }, 420);
+        }, 260);
+      };
+
+      if (dist <= -threshold || (dist < -28 && velocity > 0.35)) {
+        triggerSnap(-vh, 'next');
         return;
       }
 
       if (dist >= threshold || (dist > 28 && velocity > 0.35)) {
-        setSnapAnimatingY(true);
-        setSwipeY(vh);
-        if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
-        snapTimerRef.current = window.setTimeout(() => {
-          snapTimerRef.current = null;
-          setSnapAnimatingY(false);
-          setSwipeY(0);
-          void prevTrack();
-        }, 270);
+        triggerSnap(vh, 'prev');
         return;
       }
 
-      // Snap back to center
-      setSnapAnimatingY(true);
-      setSwipeY(0);
-      if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
-      snapTimerRef.current = window.setTimeout(() => {
-        snapTimerRef.current = null;
-        setSnapAnimatingY(false);
-      }, 260);
+      triggerSnap(0, 'cancel');
       return;
     }
 
     setSwipingDismissX(false);
-    setSwipingTrackY(false);
     setSwipeX(0);
-    setSwipeY(0);
   };
   const [artStyle, setArtStyle] = useState<'vinyl' | 'cover'>(() => {
     try {
@@ -1079,28 +1122,24 @@ export function PlayerBar({
             </div>
           </header>
 
-          {/* Body: 3-Slide Short-Video Vertical Swipe Viewport */}
+          {/* Body: 3-Slide Short-Video Vertical Swipe Viewport (zero-rerender GPU rail + pre-warmed slides) */}
           <div
             ref={expandedBodyRef}
             className="relative z-10 flex-1 min-h-0 overflow-hidden"
           >
             <div
-              style={{
-                transform: swipeY !== 0 ? `translate3d(0, ${swipeY}px, 0)` : undefined,
-                transition:
-                  swipingTrackY || !snapAnimatingY
-                    ? 'none'
-                    : 'transform 270ms cubic-bezier(0.22, 1, 0.36, 1)',
-              }}
+              ref={trackRailRef}
               className="relative h-full w-full will-change-transform"
+              style={{ transform: 'translate3d(0, 0, 0)' }}
             >
-              {/* Slide Above (-100%): Previous Track Preview */}
-              {prevPreviewTrack && (swipingTrackY || snapAnimatingY) && (
+              {/* Slide Above (-100%): Pre-warmed Previous Track Preview */}
+              {prevPreviewTrack && (
                 <div
                   aria-hidden="true"
+                  style={{ contain: 'layout style paint' }}
                   className="pointer-events-none absolute inset-x-0 bottom-full flex h-full flex-col items-center justify-center px-5 sm:px-6 pt-2 pb-[calc(24px+env(safe-area-inset-bottom,0px))]"
                 >
-                  <div className="flex w-full max-w-sm flex-col items-center opacity-90">
+                  <div className="flex w-full max-w-sm flex-col items-center opacity-95">
                     {artStyle === 'vinyl' ? (
                       <VinylDisc
                         src={prevPreviewTrack.cover}
@@ -1113,6 +1152,7 @@ export function PlayerBar({
                           <img
                             src={prevPreviewTrack.cover}
                             alt={prevPreviewTrack.title}
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="h-full w-full object-cover"
                           />
@@ -1591,13 +1631,14 @@ export function PlayerBar({
             )}
               </div>
 
-              {/* Slide Below (+100%): Next Track Preview */}
-              {nextPreviewTrack && (swipingTrackY || snapAnimatingY) && (
+              {/* Slide Below (+100%): Pre-warmed Next Track Preview */}
+              {nextPreviewTrack && (
                 <div
                   aria-hidden="true"
+                  style={{ contain: 'layout style paint' }}
                   className="pointer-events-none absolute inset-x-0 top-full flex h-full flex-col items-center justify-center px-5 sm:px-6 pt-2 pb-[calc(24px+env(safe-area-inset-bottom,0px))]"
                 >
-                  <div className="flex w-full max-w-sm flex-col items-center opacity-90">
+                  <div className="flex w-full max-w-sm flex-col items-center opacity-95">
                     {artStyle === 'vinyl' ? (
                       <VinylDisc
                         src={nextPreviewTrack.cover}
@@ -1610,6 +1651,7 @@ export function PlayerBar({
                           <img
                             src={nextPreviewTrack.cover}
                             alt={nextPreviewTrack.title}
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             className="h-full w-full object-cover"
                           />
