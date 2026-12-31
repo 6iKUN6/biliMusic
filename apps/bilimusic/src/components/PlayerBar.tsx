@@ -151,6 +151,7 @@ export function PlayerBar({
   const [playerMounted, setPlayerMounted] = useState(false);
   const [playerClosing, setPlayerClosing] = useState(false);
   const [relatedSheetOpen, setRelatedSheetOpen] = useState(false);
+  const [deferredCover, setDeferredCover] = useState<string>('');
   const [sleepRemainingSec, setSleepRemainingSec] = useState<number | null>(null);
   const lastPersistTimeRef = useRef<number>(0);
   const lastProgressSyncRef = useRef<number>(0);
@@ -162,6 +163,11 @@ export function PlayerBar({
   const snapLockedRef = useRef<boolean>(false);
   const awaitingTrackSwapRef = useRef<boolean>(false);
   const lastGestureEndTimeRef = useRef<number>(0);
+  const swipeTargetsRef = useRef<{
+    prevIndex: number | null;
+    nextIndex: number | null;
+    nextRecommended: (typeof queue)[number] | null;
+  }>({ prevIndex: null, nextIndex: null, nextRecommended: null });
   const swipeTouchRef = useRef<{
     startX: number;
     startY: number;
@@ -192,6 +198,19 @@ export function PlayerBar({
       resetRailImmediate();
     }
   }, [currentTrack?.id]);
+
+  // Defer ambient blurred backdrop cover updates slightly so track-swap frames stay 60fps
+  useEffect(() => {
+    const nextCover = currentTrack?.cover || '';
+    if (!nextCover) {
+      setDeferredCover('');
+      return;
+    }
+    const id = window.setTimeout(() => {
+      setDeferredCover(nextCover);
+    }, 120);
+    return () => window.clearTimeout(id);
+  }, [currentTrack?.cover]);
 
   useEffect(() => {
     return () => {
@@ -294,24 +313,41 @@ export function PlayerBar({
       const triggerSnap = (targetY: number, direction: 'next' | 'prev' | 'cancel') => {
         snapLockedRef.current = true;
         swipeYRef.current = targetY;
-        if (rail) {
-          rail.style.transition = 'transform 260ms cubic-bezier(0.22, 1, 0.36, 1)';
-          rail.style.transform = `translate3d(0, ${targetY}px, 0)`;
-        }
-        if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
-        snapTimerRef.current = window.setTimeout(() => {
-          snapTimerRef.current = null;
+
+        let finished = false;
+        const finishSnap = () => {
+          if (finished) return;
+          finished = true;
+          if (snapTimerRef.current !== null) {
+            window.clearTimeout(snapTimerRef.current);
+            snapTimerRef.current = null;
+          }
+          if (rail) {
+            rail.removeEventListener('transitionend', onTransitionEnd);
+          }
+
           if (direction === 'cancel') {
             resetRailImmediate();
             return;
           }
+
           awaitingTrackSwapRef.current = true;
+          const targets = swipeTargetsRef.current;
           if (direction === 'next') {
-            void nextTrack();
+            if (targets.nextIndex !== null) {
+              void playTrackAt(targets.nextIndex);
+            } else if (targets.nextRecommended) {
+              void addTracks([targets.nextRecommended], true);
+            } else {
+              void nextTrack();
+            }
+          } else if (targets.prevIndex !== null) {
+            void playTrackAt(targets.prevIndex);
           } else {
             void prevTrack();
           }
-          // Safety fallback in case track id does not change (e.g. single track or network failure)
+
+          // Safety fallback in case track id does not change
           if (fallbackResetTimerRef.current !== null) {
             window.clearTimeout(fallbackResetTimerRef.current);
           }
@@ -320,16 +356,34 @@ export function PlayerBar({
             if (awaitingTrackSwapRef.current) {
               resetRailImmediate();
             }
-          }, 420);
-        }, 260);
+          }, 360);
+        };
+
+        const onTransitionEnd = (ev: TransitionEvent) => {
+          if (ev.target === rail && ev.propertyName === 'transform') {
+            finishSnap();
+          }
+        };
+
+        if (rail) {
+          rail.addEventListener('transitionend', onTransitionEnd);
+          rail.style.transition = 'transform 240ms cubic-bezier(0.22, 1, 0.36, 1)';
+          rail.style.transform = `translate3d(0, ${targetY}px, 0)`;
+        }
+        if (snapTimerRef.current !== null) window.clearTimeout(snapTimerRef.current);
+        snapTimerRef.current = window.setTimeout(finishSnap, 280);
       };
 
-      if (dist <= -threshold || (dist < -28 && velocity > 0.35)) {
+      const targets = swipeTargetsRef.current;
+      const hasNext = targets.nextIndex !== null || targets.nextRecommended !== null;
+      const hasPrev = targets.prevIndex !== null;
+
+      if (hasNext && (dist <= -threshold || (dist < -28 && velocity > 0.35))) {
         triggerSnap(-vh, 'next');
         return;
       }
 
-      if (dist >= threshold || (dist > 28 && velocity > 0.35)) {
+      if (hasPrev && (dist >= threshold || (dist > 28 && velocity > 0.35))) {
         triggerSnap(vh, 'prev');
         return;
       }
@@ -797,14 +851,25 @@ export function PlayerBar({
     effectiveDuration > 0 ? Math.min(100, (displayTime / effectiveDuration) * 100) : 0;
 
   const recommended = relatedTracks.slice(0, 6);
-  const prevPreviewTrack =
-    queue.length > 1
-      ? queue[currentIndex <= 0 ? queue.length - 1 : currentIndex - 1]
-      : null;
-  const nextPreviewTrack =
+  const prevTargetIndex =
+    queue.length > 1 ? (currentIndex <= 0 ? queue.length - 1 : currentIndex - 1) : null;
+  const nextTargetIndex =
     currentIndex + 1 < queue.length
-      ? queue[currentIndex + 1]
-      : recommended[0] ?? (queue.length > 1 ? queue[0] : null);
+      ? currentIndex + 1
+      : recommended.length === 0 && queue.length > 1
+        ? 0
+        : null;
+  const nextRecommendedTarget = nextTargetIndex === null ? recommended[0] ?? null : null;
+
+  swipeTargetsRef.current = {
+    prevIndex: prevTargetIndex,
+    nextIndex: nextTargetIndex,
+    nextRecommended: nextRecommendedTarget,
+  };
+
+  const prevPreviewTrack = prevTargetIndex !== null ? queue[prevTargetIndex] : null;
+  const nextPreviewTrack =
+    nextTargetIndex !== null ? queue[nextTargetIndex] : nextRecommendedTarget;
 
   const audioElement = (
     <audio
@@ -1015,15 +1080,16 @@ export function PlayerBar({
             playerClosing ? 'bm-player-exit pointer-events-none' : 'bm-player-enter'
           }`}
         >
-          {/* Soft ambient blurred cover backdrop */}
-          {currentTrack.cover && (
+          {/* Soft ambient blurred cover backdrop (deferred & GPU-composited to avoid track-swap jank) */}
+          {deferredCover && (
             <div
               aria-hidden="true"
-              className="pointer-events-none absolute inset-0 scale-125 opacity-15 blur-3xl"
+              className="pointer-events-none absolute inset-0 scale-115 opacity-15 blur-2xl will-change-transform"
               style={{
-                backgroundImage: `url(${currentTrack.cover})`,
+                backgroundImage: `url(${deferredCover})`,
                 backgroundSize: 'cover',
                 backgroundPosition: 'center',
+                transform: 'translateZ(0)',
               }}
             />
           )}
@@ -1171,13 +1237,29 @@ export function PlayerBar({
                       </div>
                     )}
                     <div className="mt-6 w-full text-center">
-                      <p className="text-[11px] font-medium text-[var(--bm-brand)]">上一首</p>
-                      <h2 className="mt-1 line-clamp-2 text-lg font-bold text-[var(--bm-text-primary)]">
+                      <h2 className="line-clamp-2 text-lg font-bold text-[var(--bm-text-primary)]">
                         {prevPreviewTrack.title}
                       </h2>
-                      <p className="mt-1 text-xs text-[var(--bm-text-secondary)]">
-                        {prevPreviewTrack.author}
+                      <p className="mt-1.5 text-xs text-[var(--bm-text-secondary)]">
+                        {prevPreviewTrack.author} · {prevPreviewTrack.bvid}
                       </p>
+                    </div>
+                    {/* Pixel-matched control area spacer so vinyl & title align 0px with center slide */}
+                    <div className="mt-6 w-full space-y-1 opacity-45">
+                      <div className="h-1.5 w-full rounded-full bg-[var(--bm-border)]" />
+                      <div className="flex justify-between text-[11px] tabular-nums text-[var(--bm-text-muted)]">
+                        <span>0:00</span>
+                        <span>{formatDuration(prevPreviewTrack.duration)}</span>
+                      </div>
+                    </div>
+                    <div className="mt-5 flex h-14 items-center justify-center gap-5 opacity-40">
+                      <Repeat className="h-5 w-5 text-[var(--bm-text-muted)]" />
+                      <SkipBack className="h-5 w-5 fill-current text-[var(--bm-text-muted)]" />
+                      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--bm-brand)] text-white">
+                        <Play className="h-6 w-6 fill-current translate-x-[1.5px]" />
+                      </div>
+                      <SkipForward className="h-5 w-5 fill-current text-[var(--bm-text-muted)]" />
+                      <Volume2 className="h-5 w-5 text-[var(--bm-text-muted)]" />
                     </div>
                   </div>
                 </div>
@@ -1670,13 +1752,29 @@ export function PlayerBar({
                       </div>
                     )}
                     <div className="mt-6 w-full text-center">
-                      <p className="text-[11px] font-medium text-[var(--bm-brand)]">下一首</p>
-                      <h2 className="mt-1 line-clamp-2 text-lg font-bold text-[var(--bm-text-primary)]">
+                      <h2 className="line-clamp-2 text-lg font-bold text-[var(--bm-text-primary)]">
                         {nextPreviewTrack.title}
                       </h2>
-                      <p className="mt-1 text-xs text-[var(--bm-text-secondary)]">
-                        {nextPreviewTrack.author}
+                      <p className="mt-1.5 text-xs text-[var(--bm-text-secondary)]">
+                        {nextPreviewTrack.author} · {nextPreviewTrack.bvid}
                       </p>
+                    </div>
+                    {/* Pixel-matched control area spacer so vinyl & title align 0px with center slide */}
+                    <div className="mt-6 w-full space-y-1 opacity-45">
+                      <div className="h-1.5 w-full rounded-full bg-[var(--bm-border)]" />
+                      <div className="flex justify-between text-[11px] tabular-nums text-[var(--bm-text-muted)]">
+                        <span>0:00</span>
+                        <span>{formatDuration(nextPreviewTrack.duration)}</span>
+                      </div>
+                    </div>
+                    <div className="mt-5 flex h-14 items-center justify-center gap-5 opacity-40">
+                      <Repeat className="h-5 w-5 text-[var(--bm-text-muted)]" />
+                      <SkipBack className="h-5 w-5 fill-current text-[var(--bm-text-muted)]" />
+                      <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--bm-brand)] text-white">
+                        <Play className="h-6 w-6 fill-current translate-x-[1.5px]" />
+                      </div>
+                      <SkipForward className="h-5 w-5 fill-current text-[var(--bm-text-muted)]" />
+                      <Volume2 className="h-5 w-5 text-[var(--bm-text-muted)]" />
                     </div>
                   </div>
                 </div>
