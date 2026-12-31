@@ -1,0 +1,12 @@
+{
+  "version": "0.2.5",
+  "minNativeVersion": "0.2.3",
+  "publishedAt": "2026-12-31T06:47:19.475Z",
+  "notes": "前端体验优化与问题修复",
+  "releaseUrl": "https://github.com/6iKUN6/biliMusic/releases",
+  "webBundle": {
+    "url": "https://raw.githubusercontent.com/6iKUN6/biliMusic/web-updates/web-bundle.tar.gz",
+    "sha256": "57de02657af4e92f8651a42e0dd8b75528ce2eded344673ba1c2cafb8bef1ee8",
+    "size": 245721
+  }
+}
